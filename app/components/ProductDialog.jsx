@@ -1,0 +1,227 @@
+/* eslint-disable react/prop-types -- plain JS app */
+// The product window: all variants of one product with the location's catalog price,
+// quantity rule, volume prices, stock and last ordered quantity. Quantities go straight
+// into the order (no separate "add to cart" step).
+import { useEffect, useMemo, useRef, useState } from "react";
+import { QuantityStepper } from "./QuantityStepper.jsx";
+import { formatMoney, shortDate } from "../lib/money.js";
+import { fixQuantity, quantityProblem, ruleText, unitPriceFor } from "../lib/quantity.js";
+import { lineFromVariant } from "../lib/cart.js";
+import { normalizeText, searchTokens } from "../lib/catalog-filter.js";
+
+function stockText(variant) {
+  if (!variant.availableForSale) return { text: "Out of stock", tone: "critical" };
+  if (variant.tracked === false) return { text: "Available", tone: "neutral" };
+  if (variant.inventoryQuantity === null) return { text: "In stock", tone: "neutral" };
+  if (variant.inventoryQuantity <= 0) return { text: variant.continueSelling ? "Backorder" : "Out of stock", tone: "warning" };
+  return { text: `${variant.inventoryQuantity} in stock`, tone: "neutral" };
+}
+
+function VariantRow({ product, variant, quantity, lastOrdered, onQuantity }) {
+  const stock = stockText(variant);
+  const rule = ruleText(variant.rule);
+  const problem = quantityProblem(quantity, variant.rule);
+  const unit = unitPriceFor(variant.price, variant.priceBreaks, quantity || variant.rule.minimum);
+  const label = product.singleVariant ? product.title : `${product.title} – ${variant.title}`;
+  return (
+    <div className={`sro-variant${quantity ? " sro-variant--active" : ""}`}>
+      <span className="sro-variant__thumb">{variant.image ? <img src={variant.image} alt="" loading="lazy" /> : null}</span>
+      <span className="sro-variant__name">
+        <span className="sro-variant__title">{product.singleVariant ? "Default" : variant.title}</span>
+        <span className="sro-variant__sub">
+          {variant.sku ? `SKU ${variant.sku}` : null}
+          {variant.sku && rule ? " · " : null}
+          {rule || null}
+        </span>
+        {problem ? <span className="sro-variant__problem">{problem}</span> : null}
+      </span>
+      <span className={`sro-variant__stock sro-tone-${stock.tone}`}>{stock.text}</span>
+      <span className="sro-variant__price">
+        <span>{formatMoney(unit, variant.currency)}</span>
+        {variant.compareAtPrice && variant.compareAtPrice > (variant.price ?? 0) ? (
+          <s className="sro-muted">{formatMoney(variant.compareAtPrice, variant.currency)}</s>
+        ) : null}
+        {variant.priceBreaks.length ? (
+          <span className="sro-variant__breaks">
+            {variant.priceBreaks.map((b) => `${b.minimumQuantity}+ ${formatMoney(b.price, variant.currency)}`).join(" · ")}
+          </span>
+        ) : null}
+      </span>
+      <span className="sro-variant__last">
+        {lastOrdered ? (
+          <>
+            <span>Last: {lastOrdered.lastQuantity}</span>
+            <span className="sro-muted">{shortDate(lastOrdered.lastOrderedAt)}</span>
+          </>
+        ) : (
+          <span className="sro-muted">—</span>
+        )}
+      </span>
+      <span className="sro-variant__qty">
+        <QuantityStepper value={quantity} rule={variant.rule} label={label} onChange={(qty) => onQuantity(lineFromVariant(product, variant), qty)} />
+      </span>
+    </div>
+  );
+}
+
+export function ProductDialog({ card, detail, history, cartLines, onQuantity, onClose, onRetry }) {
+  const dialogRef = useRef(null);
+  const [filter, setFilter] = useState("");
+
+  useEffect(() => {
+    const onKey = (event) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    dialogRef.current?.focus();
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [onClose]);
+
+  const product = detail?.data ?? null;
+  const variants = useMemo(() => {
+    if (!product) return [];
+    const tokens = searchTokens(filter);
+    if (!tokens.length) return product.variants;
+    return product.variants.filter((variant) => {
+      const text = normalizeText([variant.title, variant.sku, ...variant.options.map((o) => o.value)].join(" "));
+      return tokens.every((token) => text.includes(token));
+    });
+  }, [product, filter]);
+
+  const quantities = useMemo(() => {
+    const map = {};
+    for (const line of Object.values(cartLines)) map[line.variantId] = line.quantity;
+    return map;
+  }, [cartLines]);
+
+  const inOrder = product ? product.variants.filter((variant) => quantities[variant.id]) : [];
+  const units = inOrder.reduce((sum, variant) => sum + quantities[variant.id], 0);
+  const total = inOrder.reduce((sum, variant) => sum + (unitPriceFor(variant.price, variant.priceBreaks, quantities[variant.id]) ?? 0) * quantities[variant.id], 0);
+  const repeatable = product
+    ? product.variants.filter((variant) => history?.variants?.[variant.id]?.lastQuantity > 0 && !quantities[variant.id])
+    : [];
+
+  const fillLastQuantities = () => {
+    for (const variant of repeatable) {
+      onQuantity(lineFromVariant(product, variant), fixQuantity(history.variants[variant.id].lastQuantity, variant.rule));
+    }
+  };
+
+  const title = product?.title ?? card?.title ?? "Product";
+  const image = product?.image ?? card?.image;
+  const currency = product?.variants?.[0]?.currency ?? card?.currency;
+
+  return (
+    // The backdrop closes the window on click; Escape does the same from the keyboard.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    <div className="sro-overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
+      <div className="sro-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialogRef}>
+        <div className="sro-dialog__header">
+          <span className="sro-dialog__image">{image ? <img src={image} alt="" /> : null}</span>
+          <div className="sro-dialog__heading">
+            <h2>{title}</h2>
+            <span className="sro-muted">
+              {[card?.productType, card?.vendor].filter(Boolean).join(" · ")}
+              {product && !product.singleVariant ? ` · ${product.variants.length} variants` : ""}
+            </span>
+            {card?.tags?.length ? (
+              <span className="sro-dialog__tags">
+                {card.tags.slice(0, 8).map((tag) => (
+                  <span key={tag} className="sro-tag">
+                    {tag}
+                  </span>
+                ))}
+              </span>
+            ) : null}
+          </div>
+          <button type="button" className="sro-icon-button" aria-label="Close" onClick={onClose}>
+            ×
+          </button>
+        </div>
+
+        <div className="sro-dialog__body">
+          {!detail || detail.status === "loading" ? (
+            <div className="sro-center">
+              <s-spinner accessibilityLabel="Loading variants" />
+            </div>
+          ) : null}
+          {detail?.status === "error" ? (
+            <s-banner tone="critical" heading="Could not load this product">
+              <s-paragraph>{detail.error?.message}</s-paragraph>
+              <s-button onClick={onRetry}>Try again</s-button>
+            </s-banner>
+          ) : null}
+          {product ? (
+            <>
+              {product.variants.length === 0 ? (
+                <s-banner tone="warning">
+                  <s-paragraph>This product is not available for this customer.</s-paragraph>
+                </s-banner>
+              ) : null}
+              {product.variants.length > 10 || repeatable.length ? (
+                <div className="sro-dialog__tools">
+                  {product.variants.length > 10 ? (
+                    <input
+                      className="sro-input"
+                      type="search"
+                      placeholder="Filter variants (colour, size, SKU)"
+                      aria-label="Filter variants"
+                      value={filter}
+                      onChange={(event) => setFilter(event.target.value)}
+                    />
+                  ) : (
+                    <span />
+                  )}
+                  {repeatable.length ? (
+                    <s-button onClick={fillLastQuantities}>Use last ordered quantities ({repeatable.length})</s-button>
+                  ) : null}
+                </div>
+              ) : null}
+              <div className="sro-variants">
+                <div className="sro-variant sro-variant--head" aria-hidden="true">
+                  <span />
+                  <span>Variant</span>
+                  <span>Stock</span>
+                  <span>Price</span>
+                  <span>Last order</span>
+                  <span>Quantity</span>
+                </div>
+                {variants.map((variant) => (
+                  <VariantRow
+                    key={variant.id}
+                    product={product}
+                    variant={variant}
+                    quantity={quantities[variant.id] ?? 0}
+                    lastOrdered={history?.variants?.[variant.id]}
+                    onQuantity={onQuantity}
+                  />
+                ))}
+                {!variants.length && product.variants.length ? <p className="sro-muted sro-pad">No variant matches “{filter}”.</p> : null}
+              </div>
+            </>
+          ) : null}
+        </div>
+
+        <div className="sro-dialog__footer">
+          <span>
+            {units ? (
+              <>
+                <strong>{units}</strong> {units === 1 ? "unit" : "units"} of this product in the order · {formatMoney(total, currency)}
+              </>
+            ) : (
+              <span className="sro-muted">Set a quantity to add a variant to the order.</span>
+            )}
+          </span>
+          <s-button variant="primary" onClick={onClose}>
+            Done
+          </s-button>
+        </div>
+      </div>
+    </div>
+  );
+}

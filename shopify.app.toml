@@ -1,0 +1,40 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "0dee0e5033c5b45d2f979108bff082e8"
+name = "bibs-sales-rep-order-app"
+# Production (Render). `shopify app dev` still uses its own tunnel URL
+# (automatically_update_urls_on_dev). If Render gives another URL, change it here, in
+# redirect_urls and in render-setup/web-service.env; `npm run check:prod` compares them.
+application_url = "https://bibs-sales-rep-order-app.onrender.com"
+embedded = true
+
+[access_scopes]
+# Learn more at https://shopify.dev/docs/apps/tools/cli/configuration#access_scopes
+# read_products, read_publications: B2B catalogs, their publications (which products the
+#   company location sees) and contextual (catalog) prices.
+# read_inventory: stock per variant in the product window.
+# read_customers, read_companies: pick the company, location and ordering contact.
+# read_orders: the location's previous orders ("previously ordered" first). Shopify only
+#   returns the last 60 days without read_all_orders. Add read_all_orders here AFTER
+#   Shopify approves it (Dev Dashboard → Settings → Access requests), not before.
+# read_draft_orders, write_draft_orders: check prices (draftOrderCalculate) and save the
+#   draft order; list the location's open drafts.
+scopes = "read_products,read_publications,read_inventory,read_customers,read_companies,read_orders,read_draft_orders,write_draft_orders"
+
+[webhooks]
+api_version = "2027-01"
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+[auth]
+redirect_urls = [ "https://bibs-sales-rep-order-app.onrender.com/api/auth" ]
+
+[build]
+include_config_on_deploy = true
+automatically_update_urls_on_dev = true
