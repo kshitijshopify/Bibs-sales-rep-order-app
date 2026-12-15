@@ -19,6 +19,7 @@ import { buildDraftInput, calculateDraft, createDraft } from "../lib/draft-order
 import { numericId, toGid } from "../lib/ids.js";
 import { fetchJson } from "../lib/fetch-json.js";
 import { formatMoney, shortDate } from "../lib/money.js";
+import { mainPriceCurrency } from "../lib/currency.js";
 import {
   SORT_OPTIONS,
   allTags,
@@ -59,6 +60,7 @@ function clientLocation(location) {
     name: location.name,
     company: location.company,
     currency: location.currency,
+    priceListCurrencies: location.priceListCurrencies ?? [],
     shippingLines: location.shippingAddress?.lines ?? [],
     paymentTerms: location.paymentTerms,
     catalogs: location.activeCatalogs.map((catalog) => ({ id: catalog.id, title: catalog.title })),
@@ -278,6 +280,8 @@ function OrderBuilder({ shop, location }) {
   const products = useMemo(() => catalog.products ?? [], [catalog.products]);
   const history = catalog.history ?? null;
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  // The currency Shopify prices this customer's catalog in (can differ from the order currency).
+  const priceCurrency = useMemo(() => mainPriceCurrency(products), [products]);
 
   // Lines kept in the browser for a product that left the customer's catalog since then.
   const unavailableProductIds = useMemo(() => {
@@ -498,7 +502,7 @@ function OrderBuilder({ shop, location }) {
     }
   }, [saveFetcher.data, saveFetcher.state, setCart, shopify]);
 
-  const differences = useMemo(() => (calculation ? priceDifferences(cart, calculation.lines) : []), [calculation, cart]);
+  const differences = useMemo(() => (calculation ? priceDifferences(cart, calculation.lines, calculation.currency) : []), [calculation, cart]);
 
   const panel = (
     <OrderPanel
@@ -550,7 +554,7 @@ function OrderBuilder({ shop, location }) {
 
       <div className="sro-layout">
         <div className="sro-main">
-          <LocationSummary location={location} catalog={catalog} history={history} />
+          <LocationSummary location={location} catalog={catalog} history={history} priceCurrency={priceCurrency} />
 
           <div className="sro-toolbar">
             <div className="sro-toolbar__row">
@@ -731,7 +735,8 @@ function OrderBuilder({ shop, location }) {
   );
 }
 
-function LocationSummary({ location, catalog, history }) {
+function LocationSummary({ location, catalog, history, priceCurrency }) {
+  const currencyMismatch = Boolean(priceCurrency && location.currency && priceCurrency !== location.currency);
   const historyText = (() => {
     if (catalog.status === "loading") return "Loading…";
     if (catalog.historyError) return `Not available (${catalog.historyError.message})`;
@@ -752,7 +757,7 @@ function LocationSummary({ location, catalog, history }) {
             {location.catalogs.length ? location.catalogs.map((c) => c.title).join(", ") : "none (store prices)"}
           </span>
           <span>
-            <span className="sro-muted">Currency:</span> {location.currency ?? "—"}
+            <span className="sro-muted">Order currency:</span> {location.currency ?? "—"}
           </span>
           {location.paymentTerms ? (
             <span>
@@ -769,6 +774,18 @@ function LocationSummary({ location, catalog, history }) {
           ) : null}
         </div>
       </div>
+      {currencyMismatch ? (
+        <s-banner tone="warning" heading={`Catalog prices are in ${priceCurrency}, the order is in ${location.currency}`}>
+          <s-paragraph>
+            This customer orders in {location.currency}, but their catalog
+            {location.priceListCurrencies.length ? ` price list (${location.priceListCurrencies.join(", ")})` : ""} gives{" "}
+            {priceCurrency} prices, so the product prices below are in {priceCurrency}. The draft order is created in{" "}
+            {location.currency} and Shopify converts the prices: use “Check prices” to see the {location.currency} amounts before
+            saving. For fixed {location.currency} prices, give this customer a catalog with a {location.currency} price list in
+            Shopify.
+          </s-paragraph>
+        </s-banner>
+      ) : null}
       {location.openDrafts.length ? (
         <div className="sro-summary__drafts">
           <span className="sro-muted">Open draft orders:</span>

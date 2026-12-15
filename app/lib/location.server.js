@@ -3,6 +3,7 @@
 // prices), the ordering contacts, payment terms, addresses and open draft orders.
 
 import { AdminApiError } from "./admin-api.server.js";
+import { DEFAULT_CURRENCY_RULES, orderCurrencyFor } from "./currency.js";
 
 // No phone: the app does not request the protected "Phone" field.
 const ADDRESS_FIELDS = `
@@ -93,7 +94,7 @@ export function defaultContactId(contacts, mainContactId) {
   return (contacts.find((contact) => contact.id === mainContactId) ?? contacts.find((c) => c.isMainContact) ?? contacts[0]).id;
 }
 
-export function normalizeLocation(node) {
+export function normalizeLocation(node, { currencyRules = DEFAULT_CURRENCY_RULES } = {}) {
   const contacts = new Map();
   for (const assignment of node.roleAssignments?.nodes ?? []) {
     const contactNode = assignment?.companyContact;
@@ -124,9 +125,14 @@ export function normalizeLocation(node) {
     id: node.id,
     name: node.name,
     company: { id: node.company?.id ?? null, name: node.company?.name ?? "" },
-    // Prices come in the price list's currency; the draft order uses the same one.
-    currency: activeCatalogs.find((catalog) => catalog.priceListCurrency)?.priceListCurrency ?? node.currency ?? null,
+    // BIBS rule: the order currency follows the customer's country (DK → DKK, others → EUR).
+    // The draft order is created in it; Shopify converts when the price list is in another one.
+    currency: orderCurrencyFor(
+      { countryCode: node.shippingAddress?.countryCode ?? node.billingAddress?.countryCode, locationCurrency: node.currency },
+      currencyRules,
+    ),
     locationCurrency: node.currency ?? null,
+    priceListCurrencies: [...new Set(activeCatalogs.map((catalog) => catalog.priceListCurrency).filter(Boolean))],
     shippingAddress: addressFrom(node.shippingAddress),
     billingAddress: addressFrom(node.billingAddress),
     paymentTerms: node.buyerExperienceConfiguration?.paymentTermsTemplate?.name ?? null,
@@ -147,8 +153,8 @@ export function normalizeLocation(node) {
   };
 }
 
-export async function loadLocation(graphql, locationId) {
+export async function loadLocation(graphql, locationId, options = {}) {
   const data = await graphql(LOCATION_QUERY, { id: locationId });
   if (!data?.companyLocation) throw new AdminApiError("This company location was not found.", "not_found");
-  return normalizeLocation(data.companyLocation);
+  return normalizeLocation(data.companyLocation, options);
 }

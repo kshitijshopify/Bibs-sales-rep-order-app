@@ -23,13 +23,20 @@ test("GID helpers accept numbers and GIDs of the right type only", () => {
 });
 
 test("config: defaults, limits and junk values", () => {
-  assert.deepEqual(readConfig({}), { historyMaxOrders: 80, cacheMinutes: 10, accessLogRetentionDays: 180, draftOrderTag: "sales-rep-app", maxCatalogProducts: 5000 });
+  assert.deepEqual(readConfig({}), {
+    currencyRules: { byCountry: { DK: "DKK" }, fallback: "EUR" },
+    historyMaxOrders: 80, cacheMinutes: 10, accessLogRetentionDays: 180, draftOrderTag: "sales-rep-app", maxCatalogProducts: 5000 });
   const custom = readConfig({ ORDER_HISTORY_MAX_ORDERS: "9999", CATALOG_CACHE_MINUTES: "x", ACCESS_LOG_RETENTION_DAYS: "30", DRAFT_ORDER_TAG: " rep " });
   assert.equal(custom.historyMaxOrders, 500);
   assert.equal(custom.cacheMinutes, 10);
   assert.equal(custom.accessLogRetentionDays, 30);
   assert.equal(custom.draftOrderTag, "rep");
   assert.equal(readConfig({ ORDER_HISTORY_MAX_ORDERS: "0" }).historyMaxOrders, 0);
+  assert.deepEqual(readConfig({ CURRENCY_BY_COUNTRY: "dk:dkk, FO:DKK, xx, SE:kr", DEFAULT_CURRENCY: "eur" }).currencyRules, {
+    byCountry: { DK: "DKK", FO: "DKK" },
+    fallback: "EUR",
+  });
+  assert.deepEqual(readConfig({ CURRENCY_BY_COUNTRY: "junk", DEFAULT_CURRENCY: "euro" }).currencyRules, { byCountry: { DK: "DKK" }, fallback: "EUR" });
 });
 
 test("TTL cache: expiry, force and one shared load", async () => {

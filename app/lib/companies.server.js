@@ -2,6 +2,8 @@
 // Two searches run together: companies by company name and locations by location
 // name, so "Copenhagen" finds a company's Copenhagen store too.
 
+import { DEFAULT_CURRENCY_RULES, orderCurrencyFor } from "./currency.js";
+
 const LOCATION_FIELDS = `
   id
   name
@@ -46,23 +48,24 @@ export function buildSearchQuery(text) {
   return words.length ? words.join(" ") : null;
 }
 
-const toLocation = (node) => ({
+const toLocation = (node, currencyRules) => ({
   id: node.id,
   name: node.name,
-  currency: node.currency ?? null,
+  // The currency the customer orders in (DK → DKK, others → EUR), see currency.js.
+  currency: orderCurrencyFor({ countryCode: node.shippingAddress?.countryCode, locationCurrency: node.currency }, currencyRules),
   city: node.shippingAddress?.city ?? null,
   countryCode: node.shippingAddress?.countryCode ?? null,
 });
 
 /** Merges both result lists into companies with their (matching) locations. */
-export function mergeCompanyResults(data) {
+export function mergeCompanyResults(data, currencyRules = DEFAULT_CURRENCY_RULES) {
   const companies = new Map();
   for (const company of data?.companies?.nodes ?? []) {
     companies.set(company.id, {
       id: company.id,
       name: company.name,
       locationsTotal: company.locationsCount?.count ?? company.locations?.nodes?.length ?? 0,
-      locations: (company.locations?.nodes ?? []).map(toLocation),
+      locations: (company.locations?.nodes ?? []).map((node) => toLocation(node, currencyRules)),
     });
   }
   for (const node of data?.companyLocations?.nodes ?? []) {
@@ -72,7 +75,7 @@ export function mergeCompanyResults(data) {
       company = { id: node.company.id, name: node.company.name, locationsTotal: node.company.locationsCount?.count ?? 1, locations: [] };
       companies.set(company.id, company);
     }
-    if (!company.locations.some((location) => location.id === node.id)) company.locations.push(toLocation(node));
+    if (!company.locations.some((location) => location.id === node.id)) company.locations.push(toLocation(node, currencyRules));
   }
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
   return [...companies.values()]
@@ -82,8 +85,8 @@ export function mergeCompanyResults(data) {
 }
 
 /** { companies, more }: `more` when Shopify has more companies than the first 20. */
-export async function searchCompanies(graphql, text) {
+export async function searchCompanies(graphql, text, { currencyRules = DEFAULT_CURRENCY_RULES } = {}) {
   const query = buildSearchQuery(text);
   const data = await graphql(COMPANY_SEARCH_QUERY, { query, withQuery: Boolean(query) });
-  return { companies: mergeCompanyResults(data), more: Boolean(data?.companies?.pageInfo?.hasNextPage) };
+  return { companies: mergeCompanyResults(data, currencyRules), more: Boolean(data?.companies?.pageInfo?.hasNextPage) };
 }

@@ -146,25 +146,48 @@ export function normalizeCalculation(calculated) {
   };
 }
 
+const isCurrencyError = (errors) =>
+  (errors ?? []).some((e) => (e?.field ?? []).join(".").toLowerCase().includes("currency") || /currenc/i.test(e?.message ?? ""));
+
+/**
+ * Runs a draft mutation in the customer's order currency (DKK / EUR). If Shopify refuses
+ * that currency for this customer, it runs once more without it (Shopify's own currency),
+ * so the rep can still save, and says so in `currencyFallback`.
+ */
+async function runInOrderCurrency(graphql, mutation, key, input, what) {
+  let payload = (await graphql(mutation, { input }))?.[key];
+  let currencyFallback = null;
+  if (payload?.userErrors?.length && input.presentmentCurrencyCode && isCurrencyError(payload.userErrors)) {
+    const { presentmentCurrencyCode, ...withoutCurrency } = input;
+    currencyFallback = { wanted: presentmentCurrencyCode, reason: payload.userErrors.map((e) => e?.message).filter(Boolean).join("; ") };
+    payload = (await graphql(mutation, { input: withoutCurrency }))?.[key];
+  }
+  assertNoUserErrors(payload?.userErrors, what);
+  return { payload, currencyFallback };
+}
+
+const fallbackText = (fallback, currency) =>
+  fallback ? `Shopify did not accept ${fallback.wanted} for this customer (${fallback.reason}), so the amounts are in ${currency ?? "the store currency"}.` : null;
+
 export async function calculateDraft(graphql, input) {
-  const data = await graphql(CALCULATE_MUTATION, { input });
-  const payload = data?.draftOrderCalculate;
-  assertNoUserErrors(payload?.userErrors, "Shopify could not calculate the order");
+  const { payload, currencyFallback } = await runInOrderCurrency(graphql, CALCULATE_MUTATION, "draftOrderCalculate", input, "Shopify could not calculate the order");
   if (!payload?.calculatedDraftOrder) throw new AdminApiError("Shopify returned no calculation.", "admin_api");
-  return normalizeCalculation(payload.calculatedDraftOrder);
+  const calculation = normalizeCalculation(payload.calculatedDraftOrder);
+  const note = fallbackText(currencyFallback, calculation.currency);
+  return note ? { ...calculation, warnings: [note, ...calculation.warnings] } : calculation;
 }
 
 export async function createDraft(graphql, input) {
-  const data = await graphql(CREATE_MUTATION, { input });
-  const payload = data?.draftOrderCreate;
-  assertNoUserErrors(payload?.userErrors, "Shopify could not save the draft order");
+  const { payload, currencyFallback } = await runInOrderCurrency(graphql, CREATE_MUTATION, "draftOrderCreate", input, "Shopify could not save the draft order");
   const draft = payload?.draftOrder;
   if (!draft?.id) throw new AdminApiError("Shopify returned no draft order.", "admin_api");
+  const currency = draft.totalPriceSet?.presentmentMoney?.currencyCode ?? null;
   return {
     id: draft.id,
     legacyId: String(draft.legacyResourceId ?? ""),
     name: draft.name,
     total: money(draft.totalPriceSet),
-    currency: draft.totalPriceSet?.presentmentMoney?.currencyCode ?? null,
+    currency,
+    warning: fallbackText(currencyFallback, currency),
   };
 }

@@ -8,8 +8,9 @@ import { formatMoney } from "../lib/money.js";
 import { quantityProblem, unitPriceFor } from "../lib/quantity.js";
 import { lineTotal, linesByProduct } from "../lib/cart.js";
 
-function CalculationBox({ calculation, differences }) {
+function CalculationBox({ calculation, differences, cartCurrency }) {
   const currency = calculation.currency;
+  const converted = Boolean(cartCurrency && currency && cartCurrency !== currency);
   const rows = [
     ["Subtotal", calculation.subtotal],
     calculation.discounts ? ["Discounts", -calculation.discounts] : null,
@@ -18,7 +19,12 @@ function CalculationBox({ calculation, differences }) {
   ].filter(Boolean);
   return (
     <div className="sro-calc">
-      <div className="sro-calc__title">Shopify&apos;s calculation</div>
+      <div className="sro-calc__title">Shopify&apos;s calculation{currency ? ` (${currency})` : ""}</div>
+      {converted ? (
+        <div className="sro-muted sro-small">
+          Shopify converted the {cartCurrency} catalog prices to {currency}. These are the amounts on the draft order.
+        </div>
+      ) : null}
       {rows.map(([label, amount]) => (
         <div key={label} className="sro-calc__row">
           <span>{label}</span>
@@ -105,6 +111,7 @@ export function OrderPanel({
             {created.total !== null ? `Total ${formatMoney(created.total, created.currency)}. ` : ""}It is in Shopify Admin → Orders →
             Drafts.
           </s-paragraph>
+          {created.warning ? <s-paragraph>{created.warning}</s-paragraph> : null}
           <s-stack direction="inline" gap="small-200">
             <s-button href={`shopify://admin/draft_orders/${created.legacyId}`} target="_top">
               Open draft order
@@ -187,7 +194,7 @@ export function OrderPanel({
       <TextField label="PO number (optional)" value={cart.poNumber} onChange={onPoNumber} maxLength={255} />
       <TextAreaField label="Note (optional)" value={cart.note} onChange={onNote} rows={2} maxLength={5000} />
 
-      {calculation ? <CalculationBox calculation={calculation} differences={differences} /> : null}
+      {calculation ? <CalculationBox calculation={calculation} differences={differences} cartCurrency={summary.currency} /> : null}
       {error ? (
         <s-banner tone="critical">
           <s-paragraph>{error.message}</s-paragraph>

@@ -92,8 +92,18 @@ test("location: contacts merged, main contact first, catalogs and prices currenc
     ],
   );
   assert.equal(location.defaultContactId, "CC2");
-  assert.equal(location.currency, "EUR");
+  // A Danish store on the EUR "EU Retail B2B" catalog orders in DKK (BIBS rule).
+  assert.equal(location.currency, "DKK");
   assert.equal(location.locationCurrency, "DKK");
+  assert.deepEqual(location.priceListCurrencies, ["EUR"]);
+  const swedish = normalizeLocation(locationNode({ shippingAddress: { address1: "Gata 1", city: "Malmö", countryCode: "SE" }, currency: "SEK" }));
+  assert.equal(swedish.currency, "EUR");
+  const noAddress = normalizeLocation(locationNode({ shippingAddress: null, billingAddress: null, currency: "DKK" }));
+  assert.equal(noAddress.currency, "DKK");
+  const custom = normalizeLocation(locationNode({ shippingAddress: { address1: "Gata 1", countryCode: "SE" } }), {
+    currencyRules: { byCountry: { SE: "SEK" }, fallback: "EUR" },
+  });
+  assert.equal(custom.currency, "SEK");
   assert.equal(location.paymentTerms, "Net 30");
   assert.deepEqual(location.visibility, { mode: "publications", publicationIds: ["P1"] });
   assert.deepEqual(location.activeCatalogs.map((c) => c.id), ["Cat1", "Cat3"]);

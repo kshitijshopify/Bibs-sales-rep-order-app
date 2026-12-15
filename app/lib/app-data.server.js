@@ -38,7 +38,7 @@ export async function adminContext(request) {
 }
 
 export async function getLocation(ctx, locationId, { force = false } = {}) {
-  return locationCache.wrap(`${ctx.shop}|${locationId}`, () => loadLocation(ctx.graphql, locationId), { force });
+  return locationCache.wrap(`${ctx.shop}|${locationId}`, () => loadLocation(ctx.graphql, locationId, { currencyRules: config.currencyRules }), { force });
 }
 
 /** Catalog snapshot and order history of a location, loaded side by side. */

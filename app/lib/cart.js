@@ -158,11 +158,13 @@ export function unitsByProduct(cart) {
  * in the app (more than half a cent).
  * @param {Array<{ variantId: string, unitPrice: number|null }>} calculatedLines
  */
-export function priceDifferences(cart, calculatedLines) {
+export function priceDifferences(cart, calculatedLines, calculatedCurrency = null) {
   const differences = [];
   for (const calculated of calculatedLines ?? []) {
     const line = cart.lines[calculated.variantId];
     if (!line || calculated.unitPrice === null || calculated.unitPrice === undefined) continue;
+    // EUR catalog price vs a DKK calculation: not comparable (Shopify converted it).
+    if (calculatedCurrency && line.currency && line.currency !== calculatedCurrency) continue;
     const expected = unitPriceFor(line.price, line.priceBreaks, line.quantity);
     if (expected === null || expected === undefined) continue;
     if (Math.abs(expected - calculated.unitPrice) > 0.005) {
