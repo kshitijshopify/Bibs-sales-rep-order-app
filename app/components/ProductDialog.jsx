@@ -38,6 +38,9 @@ function VariantRow({ product, variant, quantity, lastOrdered, onQuantity }) {
       <span className={`sro-variant__stock sro-tone-${stock.tone}`}>{stock.text}</span>
       <span className="sro-variant__price">
         <span>{formatMoney(unit, variant.currency)}</span>
+        {variant.converted ? (
+          <span className="sro-variant__breaks">{formatMoney(variant.catalogPrice, variant.catalogCurrency)} in catalog</span>
+        ) : null}
         {variant.compareAtPrice && variant.compareAtPrice > (variant.price ?? 0) ? (
           <s className="sro-muted">{formatMoney(variant.compareAtPrice, variant.currency)}</s>
         ) : null}
@@ -158,6 +161,11 @@ export function ProductDialog({ card, detail, history, cartLines, onQuantity, on
           ) : null}
           {product ? (
             <>
+              {product.conversionError ? (
+                <s-banner tone="warning">
+                  <s-paragraph>{product.conversionError}</s-paragraph>
+                </s-banner>
+              ) : null}
               {product.variants.length === 0 ? (
                 <s-banner tone="warning">
                   <s-paragraph>This product is not available for this customer.</s-paragraph>

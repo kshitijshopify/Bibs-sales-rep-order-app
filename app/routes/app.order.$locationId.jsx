@@ -281,7 +281,7 @@ function OrderBuilder({ shop, location }) {
   const history = catalog.history ?? null;
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   // The currency Shopify prices this customer's catalog in (can differ from the order currency).
-  const priceCurrency = useMemo(() => mainPriceCurrency(products), [products]);
+  const priceCurrency = useMemo(() => mainPriceCurrency(products.map((p) => ({ currency: p.catalogCurrency ?? p.currency }))), [products]);
 
   // Lines kept in the browser for a product that left the customer's catalog since then.
   const unavailableProductIds = useMemo(() => {
@@ -735,8 +735,41 @@ function OrderBuilder({ shop, location }) {
   );
 }
 
+/**
+ * Order currency ≠ catalog price list currency (e.g. a Danish store on the EUR price list):
+ * - Shopify converted the prices → info: cards are approximate, product window and
+ *   "Check prices" are exact (same calculation as the draft order);
+ * - conversion not possible → warning with Shopify's reason; catalog prices are shown.
+ */
+function CurrencyNotice({ location, conversion, priceCurrency }) {
+  if (!priceCurrency || !location.currency || priceCurrency === location.currency) return null;
+  const priceList = location.priceListCurrencies.length ? ` (price list in ${location.priceListCurrencies.join(", ")})` : "";
+  if (conversion && !conversion.error && conversion.consistent && conversion.rate) {
+    return (
+      <s-banner tone="info" heading={`Prices shown in ${location.currency}, converted by Shopify from ${priceCurrency}`}>
+        <s-paragraph>
+          This customer orders in {location.currency}, but their catalog{priceList} has {priceCurrency} prices. Shopify converts them to{" "}
+          {location.currency}, the same way as on the draft order. Product cards show approximate amounts (≈); the product window
+          and “Check prices” show the exact {location.currency} prices of the draft order.
+        </s-paragraph>
+      </s-banner>
+    );
+  }
+  const reason = conversion?.error
+    ? `Shopify could not give ${location.currency} prices: ${conversion.error}`
+    : `Shopify's ${location.currency} prices do not follow the ${priceCurrency} catalog prices.`;
+  return (
+    <s-banner tone="warning" heading={`Prices are in ${priceCurrency}, the order currency is ${location.currency}`}>
+      <s-paragraph>
+        This customer orders in {location.currency}, but their catalog{priceList} has {priceCurrency} prices. {reason} Use “Check prices”
+        before saving. For fixed {location.currency} prices, give this customer a catalog with a {location.currency} price list in
+        Shopify.
+      </s-paragraph>
+    </s-banner>
+  );
+}
+
 function LocationSummary({ location, catalog, history, priceCurrency }) {
-  const currencyMismatch = Boolean(priceCurrency && location.currency && priceCurrency !== location.currency);
   const historyText = (() => {
     if (catalog.status === "loading") return "Loading…";
     if (catalog.historyError) return `Not available (${catalog.historyError.message})`;
@@ -774,18 +807,7 @@ function LocationSummary({ location, catalog, history, priceCurrency }) {
           ) : null}
         </div>
       </div>
-      {currencyMismatch ? (
-        <s-banner tone="warning" heading={`Catalog prices are in ${priceCurrency}, the order is in ${location.currency}`}>
-          <s-paragraph>
-            This customer orders in {location.currency}, but their catalog
-            {location.priceListCurrencies.length ? ` price list (${location.priceListCurrencies.join(", ")})` : ""} gives{" "}
-            {priceCurrency} prices, so the product prices below are in {priceCurrency}. The draft order is created in{" "}
-            {location.currency} and Shopify converts the prices: use “Check prices” to see the {location.currency} amounts before
-            saving. For fixed {location.currency} prices, give this customer a catalog with a {location.currency} price list in
-            Shopify.
-          </s-paragraph>
-        </s-banner>
-      ) : null}
+      <CurrencyNotice location={location} conversion={catalog.conversion} priceCurrency={priceCurrency} />
       {location.openDrafts.length ? (
         <div className="sro-summary__drafts">
           <span className="sro-muted">Open draft orders:</span>

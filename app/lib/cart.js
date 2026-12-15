@@ -124,10 +124,13 @@ export function cartSummary(cart) {
     else subtotal += total;
     if (quantityProblem(line.quantity, line.rule)) problems += 1;
   }
+  // Lines added before the customer's prices changed currency: no single total.
+  const currencies = new Set(lines.map((line) => line.currency).filter(Boolean));
   return {
     lineCount: lines.length,
     units: lines.reduce((sum, line) => sum + line.quantity, 0),
-    subtotal,
+    subtotal: currencies.size > 1 ? null : subtotal,
+    mixedCurrencies: currencies.size > 1,
     unknownPrices,
     problems,
     currency: lines.find((line) => line.currency)?.currency ?? null,

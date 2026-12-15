@@ -187,8 +187,13 @@ export function OrderPanel({
       {groups.length ? (
         <div className="sro-panel__subtotal">
           <span>Estimated subtotal</span>
-          <strong>{formatMoney(summary.subtotal, currency)}</strong>
+          <strong>{summary.mixedCurrencies ? "Mixed currencies" : formatMoney(summary.subtotal, currency)}</strong>
         </div>
+      ) : null}
+      {summary.mixedCurrencies ? (
+        <p className="sro-muted sro-small">
+          Some lines were added with prices in another currency. “Check prices” shows Shopify&apos;s total in {location.currency}.
+        </p>
       ) : null}
 
       <TextField label="PO number (optional)" value={cart.poNumber} onChange={onPoNumber} maxLength={255} />

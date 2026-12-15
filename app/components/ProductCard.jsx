@@ -17,7 +17,10 @@ export function ProductCard({ product, stats, units, onOpen }) {
       </span>
       <span className="sro-card__body">
         <span className="sro-card__title">{product.title}</span>
-        <span className="sro-card__price">{formatPriceRange(product.minPrice, product.maxPrice, product.currency)}</span>
+        <span className="sro-card__price" title={product.approximate ? `Approximate, converted from ${product.catalogCurrency}` : undefined}>
+          {product.approximate && product.minPrice !== null ? "≈ " : ""}
+          {formatPriceRange(product.minPrice, product.maxPrice, product.currency)}
+        </span>
         <span className="sro-card__meta">
           {variantText}
           {product.productType ? ` · ${product.productType}` : ""}

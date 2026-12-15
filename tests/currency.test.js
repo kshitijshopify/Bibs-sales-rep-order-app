@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_CURRENCY_RULES, mainPriceCurrency, orderCurrencyFor, parseCurrencyRules } from "../app/lib/currency.js";
 import { mergeCompanyResults } from "../app/lib/companies.server.js";
 import { calculateDraft, createDraft } from "../app/lib/draft-order.server.js";
-import { emptyCart, priceDifferences, setLineQuantity } from "../app/lib/cart.js";
+import { cartSummary, emptyCart, priceDifferences, setLineQuantity } from "../app/lib/cart.js";
 
 test("order currency by country: DK → DKK, all others → EUR", () => {
   assert.equal(orderCurrencyFor({ countryCode: "DK", locationCurrency: "EUR" }), "DKK");
@@ -112,4 +112,79 @@ test("price check: EUR catalog prices are not compared with a DKK calculation", 
   assert.deepEqual(priceDifferences(cart, [{ variantId: V(1), unitPrice: 37.3 }], "DKK"), []);
   assert.equal(priceDifferences(cart, [{ variantId: V(1), unitPrice: 6 }], "EUR").length, 1);
   assert.equal(priceDifferences(cart, [{ variantId: V(1), unitPrice: 6 }]).length, 1);
+});
+
+// ---- converted prices (catalog price list currency ≠ order currency) ----
+import { applyRateToProducts, applyToVariants, convertPrices, needsConversion } from "../app/lib/conversion.server.js";
+
+const dkLocation = {
+  id: "gid://shopify/CompanyLocation/1",
+  company: { id: "gid://shopify/Company/1" },
+  currency: "DKK",
+  contacts: [{ id: "CC1" }],
+  defaultContactId: "CC1",
+  shippingAddress: null,
+  billingAddress: null,
+};
+const calcWith = (amounts, currency = "DKK") => async (query, { input }) => {
+  assert.equal(input.presentmentCurrencyCode, "DKK");
+  assert.ok(input.lineItems.every((line) => line.quantity === 1));
+  return {
+    draftOrderCalculate: {
+      calculatedDraftOrder: {
+        presentmentCurrencyCode: currency,
+        lineItems: input.lineItems.map((line, i) => ({ quantity: 1, variant: { id: line.variantId }, originalUnitPriceSet: money(amounts[i], currency) })),
+      },
+      userErrors: [],
+    },
+  };
+};
+
+test("conversion: Shopify's DKK prices for EUR catalog prices", async () => {
+  assert.equal(needsConversion(dkLocation, "EUR"), true);
+  assert.equal(needsConversion(dkLocation, "DKK"), false);
+  assert.equal(needsConversion(dkLocation, null), false);
+
+  const items = [{ variantId: V(1), price: 5 }, { variantId: V(2), price: 10 }, { variantId: V(3), price: 2 }];
+  const ok = await convertPrices(calcWith([37.3, 74.6, 14.95]), dkLocation, items);
+  assert.equal(ok.currency, "DKK");
+  assert.equal(ok.consistent, true);
+  assert.ok(Math.abs(ok.rate - 7.46) < 0.01);
+  assert.equal(ok.prices[V(3)], 14.95);
+
+  // One price far off (e.g. a retail price): not consistent.
+  const off = await convertPrices(calcWith([37.3, 74.6, 40]), dkLocation, items);
+  assert.equal(off.consistent, false);
+
+  // Refused currency / other currency / no contact → error.
+  const refused = await convertPrices(async () => ({ draftOrderCalculate: { userErrors: [{ message: "Currency (DKK) is not enabled on this store." }] } }), dkLocation, items);
+  assert.match(refused.error, /not enabled/);
+  assert.match((await convertPrices(calcWith([1, 2, 3], "EUR"), dkLocation, items)).error, /did not price the order in DKK/);
+  assert.match((await convertPrices(calcWith([1]), { ...dkLocation, defaultContactId: null }, items)).error, /no contact/);
+});
+
+test("conversion: variants exact, cards approximate", () => {
+  const variants = [
+    { id: V(1), price: 5, compareAtPrice: 6, currency: "EUR", priceBreaks: [{ minimumQuantity: 48, price: 4 }] },
+    { id: V(2), price: null, compareAtPrice: null, currency: "EUR", priceBreaks: [] },
+  ];
+  const [converted, untouched] = applyToVariants(variants, { currency: "DKK", rate: 7.46, prices: { [V(1)]: 37.95 } });
+  assert.equal(converted.price, 37.95);
+  assert.equal(converted.currency, "DKK");
+  assert.equal(converted.catalogPrice, 5);
+  assert.equal(converted.catalogCurrency, "EUR");
+  assert.equal(converted.priceBreaks[0].price, 30.36);
+  assert.equal(converted.compareAtPrice, 45.54);
+  assert.equal(untouched, variants[1]);
+
+  const [card] = applyRateToProducts([{ id: "P", minPrice: 5, maxPrice: 10, currency: "EUR" }], { currency: "DKK", rate: 7.46 });
+  assert.deepEqual(card, { id: "P", minPrice: 37.3, maxPrice: 74.6, currency: "DKK", catalogCurrency: "EUR", approximate: true });
+});
+
+test("cart: lines in two currencies have no single subtotal", () => {
+  let cart = setLineQuantity(emptyCart(), { variantId: V(1), productId: "P1", productTitle: "A", price: 5, currency: "EUR", rule: {}, priceBreaks: [] }, 1);
+  cart = setLineQuantity(cart, { variantId: V(2), productId: "P2", productTitle: "B", price: 37, currency: "DKK", rule: {}, priceBreaks: [] }, 1);
+  const summary = cartSummary(cart);
+  assert.equal(summary.mixedCurrencies, true);
+  assert.equal(summary.subtotal, null);
 });
