@@ -12,12 +12,14 @@ export const loader = async ({ request }) => {
 
   try {
     const location = await getLocation(ctx, locationId, { force });
-    const { catalog, history, conversion } = await getCatalogAndHistory(ctx, location, { force });
+    const { catalog, history, conversion, priceList, bestSelling } = await getCatalogAndHistory(ctx, location, { force });
     return Response.json(
       {
         products: catalog.products,
         meta: catalog.meta,
         conversion,
+        priceList,
+        bestSelling,
         history: history.error ? null : history,
         historyError: history.error ?? null,
         historyWindow: ctx.hasAllOrders ? "all" : "60_days",

@@ -115,6 +115,7 @@ export function normalizeLocation(node, { currencyRules = DEFAULT_CURRENCY_RULES
     title: catalog.title,
     status: catalog.status,
     publicationId: catalog.publication?.id ?? null,
+    priceListId: catalog.priceList?.id ?? null,
     priceListName: catalog.priceList?.name ?? null,
     priceListCurrency: catalog.priceList?.currency ?? null,
   }));

@@ -1,0 +1,234 @@
+/* Sales rep cart (app embed). Namespaced so the theme's styles are not changed. */
+.sro-pc[hidden],
+.sro-pc [hidden] {
+  display: none !important;
+}
+
+.sro-pc__teaser {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 32px));
+  padding: 16px 40px 16px 16px;
+  background: #fff;
+  color: #1a1a1a;
+  border: 1px solid #d4d4d4;
+  border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.sro-pc__teaser-title {
+  display: block;
+  font-size: 15px;
+}
+.sro-pc__teaser-text {
+  margin: 4px 0 12px;
+}
+.sro-pc__hide {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #616161;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sro-pc__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid var(--sro-pc-accent, #303030);
+  border-radius: 6px;
+  background: var(--sro-pc-accent, #303030);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sro-pc__button--secondary {
+  background: #fff;
+  color: var(--sro-pc-accent, #303030);
+}
+.sro-pc__button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+.sro-pc__button:focus-visible,
+.sro-pc__hide:focus-visible {
+  outline: 2px solid var(--sro-pc-accent, #303030);
+  outline-offset: 2px;
+}
+
+.sro-pc__dialog {
+  box-sizing: border-box;
+  width: min(880px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 24px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  color: #1a1a1a;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.sro-pc__dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sro-pc__dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+.sro-pc__title {
+  margin: 0;
+  font-size: 20px;
+}
+.sro-pc__muted {
+  margin: 4px 0 0;
+  color: #616161;
+}
+.sro-pc__note {
+  padding: 10px 12px;
+  background: #f4f4f4;
+  border-radius: 6px;
+}
+.sro-pc__note p {
+  margin: 4px 0 0;
+  white-space: pre-line;
+}
+
+.sro-pc__table-wrap {
+  overflow: auto;
+  min-height: 0;
+  border: 1px solid #e3e3e3;
+}
+.sro-pc__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.sro-pc__table th,
+.sro-pc__table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e3e3e3;
+  text-align: left;
+  vertical-align: middle;
+}
+.sro-pc__table thead th {
+  position: sticky;
+  top: 0;
+  background: #f7f7f7;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.sro-pc__col-image {
+  width: 56px;
+}
+.sro-pc__col-image img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+.sro-pc__col-sku {
+  white-space: nowrap;
+}
+.sro-pc__col-qty {
+  width: 90px;
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+.sro-pc__product,
+.sro-pc__variant {
+  display: block;
+}
+.sro-pc__variant {
+  color: #616161;
+  font-size: 13px;
+}
+.sro-pc__total td {
+  border-bottom: 0;
+  font-weight: 700;
+}
+.sro-pc__total-label {
+  text-align: right !important;
+}
+
+.sro-pc__message:empty {
+  display: none;
+}
+.sro-pc__message {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f4f4f4;
+}
+.sro-pc__message p {
+  margin: 0 0 6px;
+}
+.sro-pc__message ul {
+  margin: 0 0 10px;
+  padding-left: 20px;
+}
+.sro-pc__message--success {
+  background: #e3f5e1;
+}
+.sro-pc__message--warning {
+  background: #fff4d6;
+}
+.sro-pc__message--error {
+  background: #fde7e7;
+}
+
+.sro-pc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sro-pc__actions-right {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+@media (max-width: 600px) {
+  .sro-pc__dialog {
+    padding: 16px;
+  }
+  .sro-pc__col-sku,
+  .sro-pc__table td.sro-pc__col-sku {
+    display: none;
+  }
+  .sro-pc__actions,
+  .sro-pc__actions-right,
+  .sro-pc__actions .sro-pc__button {
+    width: 100%;
+  }
+}
+
+/* Status line (block setting "Show status line") */
+.sro-pc__status {
+  position: fixed;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2147483000;
+  box-sizing: border-box;
+  max-width: min(560px, calc(100vw - 16px));
+  padding: 6px 10px;
+  background: #1a1a1a;
+  color: #fff;
+  border-radius: 6px;
+  font: 12px/1.4 system-ui, sans-serif;
+}

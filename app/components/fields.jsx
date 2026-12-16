@@ -6,6 +6,7 @@
 // are only spread when true: React 18 would otherwise write "false" as a (truthy)
 // attribute value.
 import { useEffect, useRef } from "react";
+import { fromOptionValue, toOptionValue } from "../lib/select-value.js";
 
 export function useElementEvent(ref, eventName, handler) {
   const saved = useRef(handler);
@@ -45,26 +46,32 @@ export function SearchField({ label, placeholder, onChange, delay = 150, initial
   );
 }
 
-/** Polaris select. options: [{ value, label }] */
+// Empty option values ("All product types") go through a marker, see select-value.js.
+
+/** Polaris select. options: [{ value, label }]; an option may have the value "". */
 export function SelectField({ label, value, options, onChange, hideLabel = false, details }) {
   const ref = useRef(null);
-  useElementEvent(ref, "change", (event) => onChange(event.currentTarget?.value ?? event.target?.value ?? ""));
+  const current = toOptionValue(value);
+  useElementEvent(ref, "change", (event) => onChange(fromOptionValue(event.currentTarget?.value ?? event.target?.value ?? "")));
   useEffect(() => {
-    if (ref.current && ref.current.value !== value) ref.current.value = value;
-  }, [value]);
+    if (ref.current && ref.current.value !== current) ref.current.value = current;
+  }, [current]);
   return (
     <s-select
       ref={ref}
       label={label}
-      value={value}
+      value={current}
       {...(details ? { details } : {})}
       {...(hideLabel ? { labelAccessibilityVisibility: "exclusive" } : {})}
     >
-      {options.map((o) => (
-        <s-option key={o.value} value={o.value} {...flag("selected", o.value === value)}>
-          {o.label}
-        </s-option>
-      ))}
+      {options.map((o) => {
+        const optionValue = toOptionValue(o.value);
+        return (
+          <s-option key={optionValue} value={optionValue} {...flag("selected", optionValue === current)}>
+            {o.label}
+          </s-option>
+        );
+      })}
     </s-select>
   );
 }
@@ -95,4 +102,14 @@ export function TextAreaField({ label, value, onChange, placeholder, rows = 3, m
     if (ref.current && ref.current.value !== value) ref.current.value = value;
   }, [value]);
   return <s-text-area ref={ref} label={label} placeholder={placeholder} rows={rows} {...(maxLength ? { maxLength } : {})} />;
+}
+
+/** Polaris checkbox (controlled through a ref; the `checked` property is set, not only the attribute). */
+export function CheckboxField({ label, checked, onChange, details }) {
+  const ref = useRef(null);
+  useElementEvent(ref, "change", (event) => onChange(Boolean(event.currentTarget?.checked ?? event.target?.checked)));
+  useEffect(() => {
+    if (ref.current && ref.current.checked !== checked) ref.current.checked = checked;
+  }, [checked]);
+  return <s-checkbox ref={ref} label={label} {...flag("checked", checked)} {...(details ? { details } : {})} />;
 }

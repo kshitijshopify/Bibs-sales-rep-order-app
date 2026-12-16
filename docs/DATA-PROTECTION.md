@@ -9,7 +9,9 @@ A BIBS staff member, the travelling sales rep, uses the app inside Shopify Admin
 
 1. pick a B2B company location;
 2. browse that location's catalog at its prices;
-3. save an order as a **draft order** on the customer's behalf.
+3. save an order as a **draft order** on the customer's behalf, or send it to the customer's
+   cart on the store: when someone of that location logs in, the store shows the products
+   and they add them to their own cart (theme app embed "Sales rep cart").
 
 ## Personal data processed (minimum needed)
 
@@ -19,6 +21,8 @@ A BIBS staff member, the travelling sales rep, uses the app inside Shopify Admin
 | Company location shipping/billing address (no phone) | Show "ship to" and put it on the draft order | Not stored by the app. Read from Shopify and sent to Shopify. |
 | The location's previous orders (product, variant and quantity only) | Show previously ordered products first | Summarised in server memory for at most `CATALOG_CACHE_MINUTES` (default 10). Never written to disk. |
 | The order being built (variants, quantities, PO number, note) | The draft order | In the sales rep's browser (localStorage) until it is saved as a draft order in Shopify, then cleared. |
+| An order sent to the customer's cart (company location ID, variant IDs, product titles, SKUs, image URLs, quantities) | Offer it to the location on the store | App database (`PreparedCart`). No names, emails or addresses. Offered for `PREPARED_CART_DAYS` (default 30), deleted after `PREPARED_CART_RETENTION_DAYS` (default 180). |
+| The logged-in store customer's ID (from Shopify's signed app proxy request) | Check that they buy for that location before showing the cart | Not stored. The yes/no answer is kept in server memory for 10 minutes. |
 
 The app requests no phone numbers and no customer marketing data. It sells or shares no data
 and makes no automated decisions about customers.
@@ -28,7 +32,8 @@ and makes no automated decisions about customers.
 - **Database:** SQLite on the Render persistent disk (encrypted at rest by Render). It holds:
   - the Shopify session (shop domain, access token);
   - the **access log**: staff user ID, action, company location ID, draft order ID and time. No names, emails or addresses.
-- **Retention:** access log rows older than `ACCESS_LOG_RETENTION_DAYS` (default 180) are deleted automatically. When the app is uninstalled, the shop's sessions and access log are deleted (`app/uninstalled` webhook).
+  - **prepared carts** (orders sent to a customer's cart): company location ID, products and quantities, status and time. No names, emails or addresses.
+- **Retention:** access log rows older than `ACCESS_LOG_RETENTION_DAYS` (default 180) are deleted automatically. Prepared carts older than `PREPARED_CART_RETENTION_DAYS` (default 180) are deleted when the next one is saved. When the app is uninstalled, the shop's sessions, access log and prepared carts are deleted (`app/uninstalled` webhook).
 - **In transit:** all traffic is HTTPS (Shopify Admin API, the embedded app, Render).
 - **Backups:** Render disk snapshots only; they contain no customer personal data.
 - **Test vs production:** development runs against a development store with a local database (`prisma/dev.sqlite`). Production runs on Render against the BIBS store. The two never share data.

@@ -10,6 +10,13 @@ function intSetting(env, name, fallback, { min, max }) {
   return Math.min(max, Math.max(min, value));
 }
 
+/** DEFAULT_SHIPPING_RATE → { enabled, match }. */
+export function shippingSetting(raw) {
+  const text = String(raw ?? "").trim();
+  if (/^(off|none|no|false|0)$/i.test(text)) return { enabled: false, match: "" };
+  return { enabled: true, match: (text || "standard").slice(0, 100) };
+}
+
 /**
  * - ORDER_HISTORY_MAX_ORDERS (default 80): newest orders of the location read for
  *   "previously ordered". 0 turns the feature off.
@@ -19,6 +26,12 @@ function intSetting(env, name, fallback, { min, max }) {
  * - DRAFT_ORDER_TAG (default "sales-rep-app"): tag on every draft order the app creates.
  * - CURRENCY_BY_COUNTRY (default "DK:DKK") and DEFAULT_CURRENCY (default "EUR"): the
  *   currency a customer orders in, by the country of their location's address.
+ * - DEFAULT_SHIPPING_RATE (default "standard"): drafts get the cheapest shipping rate whose
+ *   name contains this text (else the cheapest rate). "off" adds no shipping.
+ * - BEST_SELLING_COLLECTION (no default): handle or ID of a collection with all products;
+ *   its "Best selling" order sorts the products the customer has not ordered before.
+ * - PREPARED_CART_DAYS (default 30): how long a cart the rep sent to a customer is offered
+ *   on the store. PREPARED_CART_RETENTION_DAYS (default 180): when it is deleted.
  */
 export function readConfig(env = process.env) {
   const tag = String(env.DRAFT_ORDER_TAG ?? "").trim();
@@ -28,8 +41,15 @@ export function readConfig(env = process.env) {
     cacheMinutes: intSetting(env, "CATALOG_CACHE_MINUTES", 10, { min: 0, max: 240 }),
     accessLogRetentionDays: intSetting(env, "ACCESS_LOG_RETENTION_DAYS", 180, { min: 1, max: 3650 }),
     draftOrderTag: tag ? tag.slice(0, 40) : "sales-rep-app",
+    defaultShipping: shippingSetting(env.DEFAULT_SHIPPING_RATE),
+    preparedCartDays: intSetting(env, "PREPARED_CART_DAYS", 30, { min: 1, max: 365 }),
+    preparedCartRetentionDays: intSetting(env, "PREPARED_CART_RETENTION_DAYS", 180, { min: 7, max: 3650 }),
+    bestSellingCollection: String(env.BEST_SELLING_COLLECTION ?? "").trim().slice(0, 255) || null,
     maxCatalogProducts: 5000,
   };
 }
 
 export const config = readConfig();
+
+/** The app's client ID (public): used for the theme editor deep link that turns the store embed on. */
+export const appApiKey = () => String(process.env.SHOPIFY_API_KEY ?? "");

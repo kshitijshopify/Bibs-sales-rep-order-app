@@ -46,3 +46,26 @@ model AccessLog {
 
   @@index([shop, createdAt])
 }
+
+// A cart the sales rep prepared for a company location ("add to the customer's cart").
+// When someone of that location logs in on the store, the theme app embed shows it with
+// "Add to cart" / "Clear cart and add products". Product data only (variant IDs, titles,
+// SKUs, image URLs, quantities): no names, emails or addresses. One open cart per
+// location; sending a new one replaces it. Rows older than PREPARED_CART_RETENTION_DAYS are deleted.
+model PreparedCart {
+  id                String    @id
+  shop              String
+  companyLocationId String
+  lines             String // JSON: [{ variantId, quantity, productTitle, variantTitle, sku, image }]
+  lineCount         Int
+  units             Int
+  note              String?
+  staffUserId       String?
+  status            String    @default("open") // open | used | replaced | cancelled
+  usedHow           String? // add | replace
+  createdAt         DateTime  @default(now())
+  usedAt            DateTime?
+
+  @@index([shop, companyLocationId, status])
+  @@index([shop, createdAt])
+}

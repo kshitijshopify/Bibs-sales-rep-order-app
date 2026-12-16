@@ -11,8 +11,9 @@ export const action = async ({ request }) => {
   if (session) {
     await db.session.deleteMany({ where: { shop } });
   }
-  // The shop's access log goes with the app.
+  // The shop's access log and the carts sent to customers go with the app.
   await db.accessLog.deleteMany({ where: { shop } });
+  await db.preparedCart.deleteMany({ where: { shop } });
 
   return new Response();
 };

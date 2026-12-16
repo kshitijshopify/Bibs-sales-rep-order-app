@@ -19,7 +19,17 @@ embedded = true
 #   Shopify approves it (Dev Dashboard → Settings → Access requests), not before.
 # read_draft_orders, write_draft_orders: check prices (draftOrderCalculate) and save the
 #   draft order; list the location's open drafts.
-scopes = "read_products,read_publications,read_inventory,read_customers,read_companies,read_orders,read_draft_orders,write_draft_orders"
+# write_app_proxy: the store's "prepared cart" box (theme app embed) talks to the app at
+#   /apps/sales-rep/... (see [app_proxy]).
+scopes = "read_products,read_publications,read_inventory,read_customers,read_companies,read_orders,read_draft_orders,write_draft_orders,write_app_proxy"
+
+[app_proxy]
+# Storefront /apps/sales-rep/* is forwarded to the app's /proxy/* routes. Shopify signs
+# every request and adds logged_in_customer_id. The theme app embed uses this path, so
+# keep the subpath "sales-rep" (or change PROXY_PATH in extensions/prepared-cart too).
+url = "/proxy"
+prefix = "apps"
+subpath = "sales-rep"
 
 [webhooks]
 api_version = "2027-01"

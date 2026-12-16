@@ -27,6 +27,8 @@ export const CALCULATE_MUTATION = `#graphql
         }
         warnings { message }
         alerts { title }
+        shippingLine { title shippingRateHandle originalPriceSet { ${MONEY} } }
+        availableShippingRates { handle title price { amount currencyCode } }
       }
       userErrors { field message }
     }
@@ -41,6 +43,7 @@ export const CREATE_MUTATION = `#graphql
         legacyResourceId
         name
         totalPriceSet { ${MONEY} }
+        shippingLine { title originalPriceSet { ${MONEY} } }
       }
       userErrors { field message }
     }
@@ -139,6 +142,12 @@ export function normalizeCalculation(calculated) {
       unitPrice: money(line.approximateDiscountedUnitPriceSet) ?? money(line.originalUnitPriceSet),
       total: money(line.discountedTotalSet),
     })),
+    shippingLine: calculated.shippingLine
+      ? { title: calculated.shippingLine.title, handle: calculated.shippingLine.shippingRateHandle ?? null, amount: money(calculated.shippingLine.originalPriceSet) }
+      : null,
+    shippingRates: (calculated.availableShippingRates ?? [])
+      .map((rate) => ({ handle: rate?.handle, title: rate?.title ?? "", amount: Number(rate?.price?.amount), currency: rate?.price?.currencyCode ?? null }))
+      .filter((rate) => rate.handle && Number.isFinite(rate.amount)),
     warnings: [
       ...(calculated.warnings ?? []).map((w) => w?.message),
       ...(calculated.alerts ?? []).map((a) => a?.title),
@@ -163,31 +172,131 @@ async function runInOrderCurrency(graphql, mutation, key, input, what) {
     payload = (await graphql(mutation, { input: withoutCurrency }))?.[key];
   }
   assertNoUserErrors(payload?.userErrors, what);
-  return { payload, currencyFallback };
+  const used = currencyFallback ? Object.fromEntries(Object.entries(input).filter(([key]) => key !== "presentmentCurrencyCode")) : input;
+  return { payload, currencyFallback, input: used };
 }
 
 const fallbackText = (fallback, currency) =>
   fallback ? `Shopify did not accept ${fallback.wanted} for this customer (${fallback.reason}), so the amounts are in ${currency ?? "the store currency"}.` : null;
 
-export async function calculateDraft(graphql, input) {
-  const { payload, currencyFallback } = await runInOrderCurrency(graphql, CALCULATE_MUTATION, "draftOrderCalculate", input, "Shopify could not calculate the order");
-  if (!payload?.calculatedDraftOrder) throw new AdminApiError("Shopify returned no calculation.", "admin_api");
-  const calculation = normalizeCalculation(payload.calculatedDraftOrder);
-  const note = fallbackText(currencyFallback, calculation.currency);
-  return note ? { ...calculation, warnings: [note, ...calculation.warnings] } : calculation;
+// ---- default shipping ----
+// BIBS: standard shipping was often forgotten on drafts, so every draft gets a shipping
+// rate from the store's shipping settings for the location's address (the same list as
+// "Shipping rates" on the draft order page). The rep can change it in Shopify afterwards.
+
+/**
+ * The rate a draft gets by default: the cheapest rate whose title contains `match`
+ * ("standard" finds "Danmark - Standard fragt"), else the cheapest rate. null = no rates.
+ * @param {Array<{ handle: string, title: string, amount: number }>} rates
+ */
+export function chooseShippingRate(rates, match = "standard") {
+  const list = (rates ?? []).filter((rate) => rate?.handle && Number.isFinite(rate.amount));
+  if (!list.length) return null;
+  const text = String(match ?? "").trim().toLowerCase();
+  const matching = text ? list.filter((rate) => String(rate.title ?? "").toLowerCase().includes(text)) : [];
+  const pool = matching.length ? matching : list;
+  return [...pool].sort((a, b) => a.amount - b.amount || String(a.title).localeCompare(String(b.title)))[0];
 }
 
-export async function createDraft(graphql, input) {
-  const { payload, currencyFallback } = await runInOrderCurrency(graphql, CREATE_MUTATION, "draftOrderCreate", input, "Shopify could not save the draft order");
-  const draft = payload?.draftOrder;
+/** { enabled, match } → should this draft get a default shipping rate? */
+const wantsShipping = (input, shipping) => Boolean(shipping?.enabled) && !input.shippingLine;
+
+const NO_ADDRESS = "No shipping was added: the location has no shipping address. Add shipping on the draft order in Shopify.";
+const NO_RATE = "No shipping was added: Shopify has no shipping rate for this address and these products. Add shipping on the draft order in Shopify.";
+
+/** Looks up the rates for the draft and picks the default one: { rate, note }. */
+function pickRate(input, calculation, shipping) {
+  if (!input.shippingAddress) return { rate: null, note: NO_ADDRESS };
+  const rate = chooseShippingRate(calculation.shippingRates, shipping.match);
+  return rate ? { rate, note: null } : { rate: null, note: NO_RATE };
+}
+
+async function calculateOnce(graphql, input) {
+  const { payload, currencyFallback, input: used } = await runInOrderCurrency(
+    graphql,
+    CALCULATE_MUTATION,
+    "draftOrderCalculate",
+    input,
+    "Shopify could not calculate the order",
+  );
+  if (!payload?.calculatedDraftOrder) throw new AdminApiError("Shopify returned no calculation.", "admin_api");
+  const calculation = normalizeCalculation(payload.calculatedDraftOrder);
+  return { calculation, currencyFallback, input: used };
+}
+
+const withNotes = (calculation, notes) => {
+  const extra = notes.filter(Boolean);
+  return extra.length ? { ...calculation, warnings: [...extra, ...calculation.warnings] } : calculation;
+};
+
+/**
+ * "Check prices". With `shipping.enabled`, the default shipping rate is added and the
+ * totals include it (shipping and its tax), like the draft that "Save" creates.
+ * @param {{ shipping?: { enabled: boolean, match: string } }} [options]
+ */
+export async function calculateDraft(graphql, input, { shipping } = {}) {
+  const first = await calculateOnce(graphql, input);
+  const notes = [fallbackText(first.currencyFallback, first.calculation.currency)];
+  if (!wantsShipping(input, shipping)) return withNotes({ ...first.calculation, defaultShipping: null }, notes);
+
+  const { rate, note } = pickRate(input, first.calculation, shipping);
+  if (!rate) return withNotes({ ...first.calculation, defaultShipping: null }, [...notes, note]);
+  try {
+    const second = await calculateOnce(graphql, { ...first.input, shippingLine: { shippingRateHandle: rate.handle } });
+    return withNotes({ ...second.calculation, defaultShipping: { title: rate.title, amount: rate.amount } }, notes);
+  } catch (error) {
+    if (error instanceof Response) throw error;
+    const reason = error?.message ? ` (${error.message})` : "";
+    return withNotes({ ...first.calculation, defaultShipping: null }, [...notes, `Shopify could not add the shipping rate “${rate.title}”${reason}. Add shipping on the draft order in Shopify.`]);
+  }
+}
+
+const isShippingError = (error) => error instanceof AdminApiError && /shipping/i.test(error.message ?? "");
+
+/**
+ * "Save": creates the draft order. With `shipping.enabled`, the draft gets the default
+ * shipping rate; if Shopify refuses it, the draft is saved without shipping and `warning` says so.
+ * @param {{ shipping?: { enabled: boolean, match: string } }} [options]
+ */
+export async function createDraft(graphql, input, { shipping } = {}) {
+  const notes = [];
+  let createInput = input;
+  let chosen = null;
+  if (wantsShipping(input, shipping)) {
+    try {
+      const { calculation } = await calculateOnce(graphql, input);
+      const { rate, note } = pickRate(input, calculation, shipping);
+      if (rate) {
+        chosen = rate;
+        createInput = { ...input, shippingLine: { shippingRateHandle: rate.handle } };
+      } else notes.push(note);
+    } catch (error) {
+      if (error instanceof Response) throw error;
+      notes.push(`No shipping was added: Shopify could not list the shipping rates (${error?.message ?? "unknown error"}). Add shipping on the draft order in Shopify.`);
+    }
+  }
+
+  let result;
+  try {
+    result = await runInOrderCurrency(graphql, CREATE_MUTATION, "draftOrderCreate", createInput, "Shopify could not save the draft order");
+  } catch (error) {
+    // A refused shipping rate must not stop the order: no draft was created, so save it without.
+    if (!chosen || !isShippingError(error)) throw error;
+    notes.push(`Shopify did not accept the shipping rate “${chosen.title}” (${error.message}). Add shipping on the draft order in Shopify.`);
+    chosen = null;
+    result = await runInOrderCurrency(graphql, CREATE_MUTATION, "draftOrderCreate", input, "Shopify could not save the draft order");
+  }
+  const draft = result.payload?.draftOrder;
   if (!draft?.id) throw new AdminApiError("Shopify returned no draft order.", "admin_api");
   const currency = draft.totalPriceSet?.presentmentMoney?.currencyCode ?? null;
+  const warnings = [fallbackText(result.currencyFallback, currency), ...notes].filter(Boolean);
   return {
     id: draft.id,
     legacyId: String(draft.legacyResourceId ?? ""),
     name: draft.name,
     total: money(draft.totalPriceSet),
     currency,
-    warning: fallbackText(currencyFallback, currency),
+    shipping: draft.shippingLine ? { title: draft.shippingLine.title, amount: money(draft.shippingLine.originalPriceSet) } : null,
+    warning: warnings.length ? warnings.join(" ") : null,
   };
 }

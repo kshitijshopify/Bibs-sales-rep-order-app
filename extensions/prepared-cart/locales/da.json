@@ -1,0 +1,26 @@
+{
+  "prepared_cart": {
+    "teaser_title": "Din sælger har forberedt en ordre",
+    "teaser_text": "[count] produkter er klar til at blive lagt i din kurv.",
+    "view": "Se produkter",
+    "hide": "Skjul",
+    "modal_title": "Ordre forberedt af din sælger",
+    "prepared_on": "Forberedt [date]",
+    "sku": "Varenr.",
+    "product": "Produkt",
+    "quantity": "Antal",
+    "total": "I alt",
+    "note_label": "Besked fra din sælger",
+    "add": "Læg i kurv",
+    "replace": "Tøm kurv og tilføj produkter",
+    "replace_confirm": "Det fjerner alt, hvad der ligger i din kurv nu. Vil du fortsætte?",
+    "close": "Luk",
+    "adding": "Tilføjer…",
+    "added": "Produkterne er lagt i din kurv.",
+    "some_failed": "Disse produkter kunne ikke tilføjes:",
+    "go_to_cart": "Gå til kurv",
+    "error": "Produkterne kunne ikke tilføjes. Prøv igen, eller kontakt din sælger.",
+    "none_added": "Ingen af produkterne kunne tilføjes:",
+    "cart_kept": "Din kurv er uændret."
+  }
+}

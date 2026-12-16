@@ -1,0 +1,26 @@
+{
+  "prepared_cart": {
+    "teaser_title": "Your sales rep prepared an order",
+    "teaser_text": "[count] products are ready to add to your cart.",
+    "view": "View products",
+    "hide": "Hide",
+    "modal_title": "Order prepared by your sales rep",
+    "prepared_on": "Prepared [date]",
+    "sku": "SKU",
+    "product": "Product",
+    "quantity": "Quantity",
+    "total": "Total",
+    "note_label": "Note from your sales rep",
+    "add": "Add to cart",
+    "replace": "Clear cart and add products",
+    "replace_confirm": "This removes everything that is in your cart now. Continue?",
+    "close": "Close",
+    "adding": "Adding…",
+    "added": "The products were added to your cart.",
+    "some_failed": "These products could not be added:",
+    "go_to_cart": "Go to cart",
+    "error": "The products could not be added. Please try again or contact your sales rep.",
+    "none_added": "None of the products could be added:",
+    "cart_kept": "Your cart was left unchanged."
+  }
+}

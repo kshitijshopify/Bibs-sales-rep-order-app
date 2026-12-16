@@ -2,7 +2,7 @@
 // location and which draft orders were saved. IDs only (no names, emails or
 // addresses), kept ACCESS_LOG_RETENTION_DAYS days.
 
-export const ACCESS_ACTIONS = ["view_location", "create_draft_order"];
+export const ACCESS_ACTIONS = ["view_location", "create_draft_order", "send_prepared_cart", "cancel_prepared_cart", "use_prepared_cart"];
 
 const PRUNE_EVERY_MS = 6 * 60 * 60 * 1000;
 let lastPrune = 0;

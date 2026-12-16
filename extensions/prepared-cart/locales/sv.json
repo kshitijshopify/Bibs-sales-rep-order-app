@@ -1,0 +1,26 @@
+{
+  "prepared_cart": {
+    "teaser_title": "Din säljare har förberett en order",
+    "teaser_text": "[count] produkter är redo att läggas i din varukorg.",
+    "view": "Visa produkter",
+    "hide": "Dölj",
+    "modal_title": "Order förberedd av din säljare",
+    "prepared_on": "Förberedd [date]",
+    "sku": "Art.nr",
+    "product": "Produkt",
+    "quantity": "Antal",
+    "total": "Totalt",
+    "note_label": "Meddelande från din säljare",
+    "add": "Lägg i varukorgen",
+    "replace": "Töm varukorgen och lägg till produkter",
+    "replace_confirm": "Detta tar bort allt som finns i din varukorg nu. Vill du fortsätta?",
+    "close": "Stäng",
+    "adding": "Lägger till…",
+    "added": "Produkterna har lagts i din varukorg.",
+    "some_failed": "Dessa produkter kunde inte läggas till:",
+    "go_to_cart": "Gå till varukorgen",
+    "error": "Produkterna kunde inte läggas till. Försök igen eller kontakta din säljare.",
+    "none_added": "Ingen av produkterna kunde läggas till:",
+    "cart_kept": "Din varukorg är oförändrad."
+  }
+}

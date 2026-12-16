@@ -2,6 +2,7 @@
 
 export const SORT_OPTIONS = [
   { value: "ordered", label: "Previously ordered first" },
+  { value: "best_selling", label: "Best selling" },
   { value: "newest", label: "Newest first" },
   { value: "title", label: "Name A–Z" },
   { value: "price_asc", label: "Price: low to high" },
@@ -138,6 +139,12 @@ export function filterProducts(
 
 const byTitle = (a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base", numeric: true });
 const time = (iso) => (iso ? Date.parse(iso) || 0 : 0);
+const rankOf = (product) => (Number.isInteger(product.salesRank) ? product.salesRank : Infinity);
+/** Shopify's best-selling order (salesRank, 0 = best); products without a rank last, A–Z. */
+const bySales = (a, b) => rankOf(a) - rankOf(b) || byTitle(a, b);
+/** Does the list have a best-selling ranking (else the "Best selling" sort is hidden)? */
+export const hasSalesRank = (products) => (products ?? []).some((product) => Number.isInteger(product.salesRank));
+
 const priceOf = (product, fallback) => (product.minPrice === null || product.minPrice === undefined ? fallback : product.minPrice);
 
 export function sortProducts(products, sort, history = null) {
@@ -147,6 +154,8 @@ export function sortProducts(products, sort, history = null) {
       return list.sort((a, b) => time(b.createdAt) - time(a.createdAt) || byTitle(a, b));
     case "title":
       return list.sort(byTitle);
+    case "best_selling":
+      return list.sort(bySales);
     case "price_asc":
       return list.sort((a, b) => priceOf(a, Infinity) - priceOf(b, Infinity) || byTitle(a, b));
     case "price_desc":
@@ -160,7 +169,8 @@ export function sortProducts(products, sort, history = null) {
         if (sa && !sb) return -1;
         if (sb && !sa) return 1;
         if (sa && sb) return sb.orders - sa.orders || time(sb.lastOrderedAt) - time(sa.lastOrderedAt) || byTitle(a, b);
-        return byTitle(a, b);
+        // "All other products": best selling first (A–Z when the shop has no ranking).
+        return bySales(a, b);
       });
     }
   }

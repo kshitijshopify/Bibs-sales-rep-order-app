@@ -11,12 +11,16 @@ import {
   findCreatedDraft,
   forgetLocation,
   getLocation,
+  getPreparedCartSummary,
   recordAccess,
   rememberCreatedDraft,
+  sendPreparedCart,
+  withdrawPreparedCart,
 } from "../lib/app-data.server.js";
-import { config } from "../lib/config.server.js";
+import { appApiKey, config } from "../lib/config.server.js";
 import { buildDraftInput, calculateDraft, createDraft } from "../lib/draft-order.server.js";
-import { numericId, toGid } from "../lib/ids.js";
+import { companyAdminUrl, numericId, toGid } from "../lib/ids.js";
+import { themeEmbedUrl } from "../lib/store-embed.js";
 import { fetchJson } from "../lib/fetch-json.js";
 import { formatMoney, shortDate } from "../lib/money.js";
 import { mainPriceCurrency } from "../lib/currency.js";
@@ -24,6 +28,7 @@ import {
   SORT_OPTIONS,
   allTags,
   filterProducts,
+  hasSalesRank,
   matchCollections,
   productTypes,
   seasonTags,
@@ -34,6 +39,7 @@ import {
   addRecent,
   cartLinesForServer,
   cartStorageKey,
+  preparedLinesForServer,
   cartSummary,
   emptyCart,
   lineFromVariant,
@@ -78,7 +84,15 @@ export const loader = async ({ request, params }) => {
   try {
     const location = await getLocation(ctx, locationId, { force: true });
     await recordAccess(ctx, { action: "view_location", companyLocationId: locationId });
-    return { shop: ctx.shop, location: clientLocation(location), error: null };
+    const preparedCart = await getPreparedCartSummary(ctx, locationId);
+    return {
+      shop: ctx.shop,
+      location: clientLocation(location),
+      preparedCart,
+      embedUrl: themeEmbedUrl(ctx.shop, appApiKey()),
+      defaultShipping: config.defaultShipping,
+      error: null,
+    };
   } catch (error) {
     return { shop: ctx.shop, location: null, error: describeForUser(error) };
   }
@@ -92,6 +106,22 @@ export const action = async ({ request, params }) => {
   try {
     if (!locationId || !body) return { intent, error: { code: "invalid", message: "Nothing to save." } };
     const location = await getLocation(ctx, locationId);
+
+    // "Send to the customer's cart": no contact or draft needed (see prepared-cart.server.js).
+    if (intent === "send_to_cart") {
+      const already = findCreatedDraft(ctx, body.requestId);
+      if (already) return { intent, prepared: already, requestId: body.requestId };
+      const prepared = await sendPreparedCart(ctx, location, { lines: body.lines });
+      rememberCreatedDraft(ctx, body.requestId, prepared);
+      await recordAccess(ctx, { action: "send_prepared_cart", companyLocationId: locationId });
+      return { intent, prepared, requestId: body.requestId };
+    }
+    if (intent === "cancel_prepared_cart") {
+      const cancelled = await withdrawPreparedCart(ctx, locationId);
+      if (cancelled) await recordAccess(ctx, { action: "cancel_prepared_cart", companyLocationId: locationId });
+      return { intent, cancelled };
+    }
+
     const input = buildDraftInput({
       location,
       contactId: body.contactId,
@@ -101,12 +131,14 @@ export const action = async ({ request, params }) => {
       tag: config.draftOrderTag,
     });
 
-    if (intent === "calculate") return { intent, calculation: await calculateDraft(ctx.graphql, input) };
+    // The rep can switch the default shipping off for one order (e.g. pick-up).
+    const shipping = { ...config.defaultShipping, enabled: config.defaultShipping.enabled && body.addShipping !== false };
+    if (intent === "calculate") return { intent, calculation: await calculateDraft(ctx.graphql, input, { shipping }) };
 
     if (intent === "create") {
       const already = findCreatedDraft(ctx, body.requestId);
       if (already) return { intent, draft: already, requestId: body.requestId };
-      const draft = await createDraft(ctx.graphql, input);
+      const draft = await createDraft(ctx.graphql, input, { shipping });
       rememberCreatedDraft(ctx, body.requestId, draft);
       forgetLocation(ctx, locationId);
       await recordAccess(ctx, { action: "create_draft_order", companyLocationId: locationId, draftOrderId: draft.id });
@@ -123,7 +155,7 @@ export const shouldRevalidate = ({ actionResult, defaultShouldRevalidate }) =>
   actionResult?.intent === "calculate" ? false : defaultShouldRevalidate;
 
 export default function OrderPage() {
-  const { shop, location, error } = useLoaderData();
+  const { shop, location, preparedCart, embedUrl, defaultShipping, error } = useLoaderData();
   if (!location) {
     return (
       <s-page heading="Customer">
@@ -138,7 +170,7 @@ export default function OrderPage() {
       </s-page>
     );
   }
-  return <OrderBuilder key={location.id} shop={shop} location={location} />;
+  return <OrderBuilder key={location.id} shop={shop} location={location} preparedCart={preparedCart} embedUrl={embedUrl} defaultShipping={defaultShipping} />;
 }
 
 const PAGE_SIZE = 48;
@@ -224,7 +256,7 @@ function useCart(shop, location) {
   return [cart, setCart];
 }
 
-function OrderBuilder({ shop, location }) {
+function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping }) {
   const shopify = useAppBridge();
   const locationParam = numericId(location.id);
 
@@ -235,14 +267,17 @@ function OrderBuilder({ shop, location }) {
   const [calculation, setCalculation] = useState(null);
   const [panelError, setPanelError] = useState(null);
   const [created, setCreated] = useState(null);
+  const [sent, setSent] = useState(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const saveRequestId = useRef(null);
+  const sendRequestId = useRef(null);
 
   const updateCart = useCallback((change) => {
     setCart(change);
     setCalculation(null);
     setPanelError(null);
     saveRequestId.current = null;
+    sendRequestId.current = null;
   }, [setCart]);
 
   const onQuantity = useCallback((line, quantity) => updateCart((c) => setLineQuantity(c, line, quantity)), [updateCart]);
@@ -430,6 +465,8 @@ function OrderBuilder({ shop, location }) {
   const seasons = useMemo(() => seasonTags(products).slice(0, 12), [products]);
   const otherTags = useMemo(() => allTags(products).filter((t) => !seasons.includes(t.tag)), [products, seasons]);
   const types = useMemo(() => productTypes(products), [products]);
+  const ranked = useMemo(() => hasSalesRank(products), [products]);
+  const sortOptions = useMemo(() => (ranked ? SORT_OPTIONS : SORT_OPTIONS.filter((o) => o.value !== "best_selling")), [ranked]);
   const filtered = useMemo(
     () =>
       sortProducts(
@@ -466,6 +503,7 @@ function OrderBuilder({ shop, location }) {
     lines: cartLinesForServer(cart),
     note: cart.note,
     poNumber: cart.poNumber,
+    addShipping: cart.addShipping !== false,
   });
   const onCalculate = () => {
     setPanelError(null);
@@ -495,12 +533,50 @@ function OrderBuilder({ shop, location }) {
     }
     if (data.draft) {
       setCreated(data.draft);
+      setSent(null);
       setCalculation(null);
       saveRequestId.current = null;
       setCart((c) => ({ ...emptyCart(), contactId: c.contactId }));
       shopify.toast.show(`Draft order ${data.draft.name} saved`);
     }
   }, [saveFetcher.data, saveFetcher.state, setCart, shopify]);
+
+  // ---- send to the customer's cart on the store ----
+  const sendFetcher = useFetcher();
+  const cancelFetcher = useFetcher();
+  const onSendToCart = () => {
+    setPanelError(null);
+    if (!sendRequestId.current) sendRequestId.current = window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
+    sendFetcher.submit(
+      { intent: "send_to_cart", lines: preparedLinesForServer(cart), requestId: sendRequestId.current },
+      { method: "POST", encType: "application/json" },
+    );
+  };
+  const handledSend = useRef(null);
+  useEffect(() => {
+    const data = sendFetcher.data;
+    if (!data || sendFetcher.state !== "idle" || handledSend.current === data) return;
+    handledSend.current = data;
+    if (data.error) {
+      setPanelError(data.error);
+      return;
+    }
+    if (data.prepared) {
+      setSent(data.prepared);
+      setCreated(null);
+      setCalculation(null);
+      sendRequestId.current = null;
+      setCart((c) => ({ ...emptyCart(), contactId: c.contactId }));
+      shopify.toast.show("Sent to the customer's cart");
+    }
+  }, [sendFetcher.data, sendFetcher.state, setCart, shopify]);
+  const onCancelPrepared = () => cancelFetcher.submit({ intent: "cancel_prepared_cart" }, { method: "POST", encType: "application/json" });
+  useEffect(() => {
+    const data = cancelFetcher.data;
+    if (!data || cancelFetcher.state !== "idle") return;
+    if (data.error) shopify.toast.show(data.error.message, { isError: true });
+    else if (data.cancelled) shopify.toast.show("Taken back from the customer's cart");
+  }, [cancelFetcher.data, cancelFetcher.state, shopify]);
 
   const differences = useMemo(() => (calculation ? priceDifferences(cart, calculation.lines, calculation.currency) : []), [calculation, cart]);
 
@@ -514,9 +590,20 @@ function OrderBuilder({ shop, location }) {
       onContact={(contactId) => updateCart((c) => ({ ...c, contactId }))}
       onNote={(note) => setCart((c) => ({ ...c, note }))}
       onPoNumber={(poNumber) => setCart((c) => ({ ...c, poNumber }))}
+      defaultShipping={defaultShipping}
+      onAddShipping={(addShipping) => {
+        setCart((c) => ({ ...c, addShipping }));
+        setCalculation(null);
+      }}
       onClear={() => updateCart((c) => ({ ...emptyCart(), contactId: c.contactId }))}
       onCalculate={onCalculate}
       onSave={onSave}
+      onSendToCart={onSendToCart}
+      sending={sendFetcher.state !== "idle"}
+      preparedCart={preparedCart}
+      embedUrl={embedUrl}
+      sent={sent}
+      onDismissSent={() => setSent(null)}
       calculating={calcFetcher.state !== "idle"}
       saving={saveFetcher.state !== "idle"}
       calculation={calculation}
@@ -554,14 +641,22 @@ function OrderBuilder({ shop, location }) {
 
       <div className="sro-layout">
         <div className="sro-main">
-          <LocationSummary location={location} catalog={catalog} history={history} priceCurrency={priceCurrency} />
+          <LocationSummary
+            location={location}
+            catalog={catalog}
+            history={history}
+            priceCurrency={priceCurrency}
+            preparedCart={preparedCart}
+            onCancelPrepared={onCancelPrepared}
+            cancelling={cancelFetcher.state !== "idle"}
+          />
 
           <div className="sro-toolbar">
             <div className="sro-toolbar__row">
               <div className="sro-toolbar__search">
                 <SearchField key={searchKey} label="Search products" placeholder="Search name, tag or collection (e.g. SS27), type or SKU" onChange={setSearch} />
               </div>
-              <SelectField label="Sort" hideLabel value={sort} options={SORT_OPTIONS} onChange={setSort} />
+              <SelectField label="Sort" hideLabel value={sort} options={sortOptions} onChange={setSort} />
             </div>
             <div className="sro-toolbar__row sro-toolbar__chips">
               {history && Object.keys(history.products ?? {}).length ? (
@@ -625,6 +720,7 @@ function OrderBuilder({ shop, location }) {
                     ? "Loading the collection…"
                     : `${filtered.length} of ${products.length} products${catalog.status === "refreshing" ? " · refreshing…" : ""}`}
                 {selectedCollection?.truncated ? " · only the first 5,000 products of this collection are used" : ""}
+                {catalog.bestSelling?.error ? ` · best-selling order not available (${catalog.bestSelling.error})` : ""}
               </span>
               {filtersActive ? (
                 <s-button variant="tertiary" onClick={clearFilters}>
@@ -674,7 +770,7 @@ function OrderBuilder({ shop, location }) {
               {orderedCount > 0 ? <div className="sro-grid__heading">Previously ordered ({orderedCount})</div> : null}
               {visible.map((product, index) => (
                 <Fragment key={product.id}>
-                  {orderedCount > 0 && index === orderedCount ? <div className="sro-grid__heading">All other products</div> : null}
+                  {orderedCount > 0 && index === orderedCount ? <div className="sro-grid__heading">All other products{ranked ? " · best selling first" : ""}</div> : null}
                   <ProductCard product={product} stats={history?.products?.[product.id]} units={units[product.id]} onOpen={openProduct} />
                 </Fragment>
               ))}
@@ -736,15 +832,33 @@ function OrderBuilder({ shop, location }) {
 }
 
 /**
- * Order currency ≠ catalog price list currency (e.g. a Danish store on the EUR price list):
+ * Order currency ≠ Shopify's catalog price currency (e.g. a Danish store, EUR prices):
+ * - the location has a price list in the order currency → info: its prices are shown (exact);
+ *   products without a price there are converted (≈) or stay in the catalog currency;
  * - Shopify converted the prices → info: cards are approximate, product window and
  *   "Check prices" are exact (same calculation as the draft order);
  * - conversion not possible → warning with Shopify's reason; catalog prices are shown.
  */
-function CurrencyNotice({ location, conversion, priceCurrency }) {
+function CurrencyNotice({ location, conversion, priceListInfo, priceCurrency }) {
   if (!priceCurrency || !location.currency || priceCurrency === location.currency) return null;
   const priceList = location.priceListCurrencies.length ? ` (price list in ${location.priceListCurrencies.join(", ")})` : "";
-  if (conversion && !conversion.error && conversion.consistent && conversion.rate) {
+  const converted = Boolean(conversion && !conversion.error && conversion.consistent && conversion.rate);
+  if (priceListInfo && !priceListInfo.error && priceListInfo.covered > 0) {
+    const rest = priceListInfo.missing
+      ? converted
+        ? ` ${priceListInfo.missing} product(s) have no price in that price list: their cards show Shopify's converted amount (≈).`
+        : ` ${priceListInfo.missing} product(s) have no price in that price list and show ${priceCurrency} prices.`
+      : "";
+    return (
+      <s-banner tone="info" heading={`Prices from the customer's ${location.currency} price list`}>
+        <s-paragraph>
+          Shopify gives this customer&apos;s catalog prices in {priceCurrency}, so the app shows the prices of their {location.currency}{" "}
+          price list directly.{rest} “Check prices” shows the amounts the draft order will have.
+        </s-paragraph>
+      </s-banner>
+    );
+  }
+  if (converted) {
     return (
       <s-banner tone="info" heading={`Prices shown in ${location.currency}, converted by Shopify from ${priceCurrency}`}>
         <s-paragraph>
@@ -755,9 +869,14 @@ function CurrencyNotice({ location, conversion, priceCurrency }) {
       </s-banner>
     );
   }
-  const reason = conversion?.error
-    ? `Shopify could not give ${location.currency} prices: ${conversion.error}`
-    : `Shopify's ${location.currency} prices do not follow the ${priceCurrency} catalog prices.`;
+  const reason = [
+    priceListInfo?.error ? `The ${location.currency} price list could not be read: ${priceListInfo.error}.` : "",
+    conversion?.error
+      ? `Shopify could not give ${location.currency} prices: ${conversion.error}`
+      : `Shopify's ${location.currency} prices do not follow the ${priceCurrency} catalog prices.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
   return (
     <s-banner tone="warning" heading={`Prices are in ${priceCurrency}, the order currency is ${location.currency}`}>
       <s-paragraph>
@@ -769,7 +888,38 @@ function CurrencyNotice({ location, conversion, priceCurrency }) {
   );
 }
 
-function LocationSummary({ location, catalog, history, priceCurrency }) {
+const PREPARED_STATUS = {
+  open: "waiting for the customer to add it",
+  used: "added to the cart by the customer",
+  expired: "not shown any more (too old)",
+  cancelled: "taken back",
+  replaced: "replaced",
+};
+
+/** The latest order sent to the customer's cart on the store, with "Take back" while it waits. */
+function PreparedCartFact({ preparedCart, onCancel, cancelling }) {
+  if (!preparedCart) return null;
+  const when = preparedCart.status === "used" && preparedCart.usedAt ? `, ${shortDate(preparedCart.usedAt)}` : "";
+  const how = preparedCart.status === "used" && preparedCart.usedHow === "replace" ? " (cart emptied first)" : "";
+  return (
+    <span>
+      <span className="sro-muted">Sent to store cart:</span> {shortDate(preparedCart.createdAt)}, {preparedCart.lineCount}{" "}
+      {preparedCart.lineCount === 1 ? "line" : "lines"} · {PREPARED_STATUS[preparedCart.status] ?? preparedCart.status}
+      {when}
+      {how}
+      {preparedCart.status === "open" ? (
+        <>
+          {" "}
+          <s-button variant="tertiary" tone="critical" onClick={onCancel} {...flag("loading", cancelling)} {...flag("disabled", cancelling)}>
+            Take back
+          </s-button>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
+function LocationSummary({ location, catalog, history, priceCurrency, preparedCart, onCancelPrepared, cancelling }) {
   const historyText = (() => {
     if (catalog.status === "loading") return "Loading…";
     if (catalog.historyError) return `Not available (${catalog.historyError.message})`;
@@ -779,11 +929,29 @@ function LocationSummary({ location, catalog, history, priceCurrency }) {
     const count = history.limitReached ? `Newest ${history.orderCount} orders` : `${history.orderCount} ${history.orderCount === 1 ? "order" : "orders"}`;
     return `${count}${period}, last ${shortDate(history.newestOrderAt)}`;
   })();
+  const companyUrl = companyAdminUrl(location.company?.id);
+  const locationUrl = companyAdminUrl(location.company?.id, location.id);
 
   return (
     <div className="sro-summary">
       <div className="sro-summary__main">
-        <div className="sro-summary__title">{location.name}</div>
+        <div className="sro-summary__title">
+          {companyUrl ? (
+            <s-link href={companyUrl} target="_top" accessibilityLabel={`Open ${location.company.name} in Shopify`}>
+              {location.company.name}
+            </s-link>
+          ) : (
+            location.company.name
+          )}
+          <span className="sro-muted"> › </span>
+          {locationUrl ? (
+            <s-link href={locationUrl} target="_top" accessibilityLabel={`Open the location ${location.name} in Shopify`}>
+              {location.name}
+            </s-link>
+          ) : (
+            location.name
+          )}
+        </div>
         <div className="sro-summary__facts">
           <span>
             <span className="sro-muted">Catalog:</span>{" "}
@@ -805,9 +973,10 @@ function LocationSummary({ location, catalog, history, priceCurrency }) {
               <span className="sro-muted">Ship to:</span> {location.shippingLines.join(", ")}
             </span>
           ) : null}
+          <PreparedCartFact preparedCart={preparedCart} onCancel={onCancelPrepared} cancelling={cancelling} />
         </div>
       </div>
-      <CurrencyNotice location={location} conversion={catalog.conversion} priceCurrency={priceCurrency} />
+      <CurrencyNotice location={location} conversion={catalog.conversion} priceListInfo={catalog.priceList} priceCurrency={priceCurrency} />
       {location.openDrafts.length ? (
         <div className="sro-summary__drafts">
           <span className="sro-muted">Open draft orders:</span>

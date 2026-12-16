@@ -1,0 +1,87 @@
+{%- comment -%}
+  Sales rep cart (app embed). Only for a logged-in B2B customer: asks the app (app proxy
+  /apps/sales-rep/prepared-cart) whether the sales rep prepared an order for the company
+  location they are buying for, and shows it with "Add to cart" / "Clear cart and add
+  products". Nothing is shown when there is none.
+
+  Setting "Show status line": for set-up and troubleshooting. Also shows why the box is
+  not there (embed is on, customer recognised as B2B, answer of the app).
+{%- endcomment -%}
+{%- assign sro_pc_location = customer.current_location.id -%}
+{%- if sro_pc_location or block.settings.debug -%}
+  {%- capture sro_pc_texts -%}
+    {
+      "teaser_title": {{ 'prepared_cart.teaser_title' | t | json }},
+      "teaser_text": {{ 'prepared_cart.teaser_text' | t | json }},
+      "view": {{ 'prepared_cart.view' | t | json }},
+      "hide": {{ 'prepared_cart.hide' | t | json }},
+      "modal_title": {{ 'prepared_cart.modal_title' | t | json }},
+      "prepared_on": {{ 'prepared_cart.prepared_on' | t | json }},
+      "sku": {{ 'prepared_cart.sku' | t | json }},
+      "product": {{ 'prepared_cart.product' | t | json }},
+      "quantity": {{ 'prepared_cart.quantity' | t | json }},
+      "total": {{ 'prepared_cart.total' | t | json }},
+      "note_label": {{ 'prepared_cart.note_label' | t | json }},
+      "add": {{ 'prepared_cart.add' | t | json }},
+      "replace": {{ 'prepared_cart.replace' | t | json }},
+      "replace_confirm": {{ 'prepared_cart.replace_confirm' | t | json }},
+      "close": {{ 'prepared_cart.close' | t | json }},
+      "adding": {{ 'prepared_cart.adding' | t | json }},
+      "added": {{ 'prepared_cart.added' | t | json }},
+      "some_failed": {{ 'prepared_cart.some_failed' | t | json }},
+      "none_added": {{ 'prepared_cart.none_added' | t | json }},
+      "cart_kept": {{ 'prepared_cart.cart_kept' | t | json }},
+      "go_to_cart": {{ 'prepared_cart.go_to_cart' | t | json }},
+      "error": {{ 'prepared_cart.error' | t | json }}
+    }
+  {%- endcapture -%}
+  <div
+    id="sro-prepared-cart"
+    class="sro-pc"
+    hidden
+    data-location="{{ sro_pc_location }}"
+    data-debug="{{ block.settings.debug }}"
+    data-customer="{% if customer %}logged-in{% else %}anonymous{% endif %}"
+    data-b2b="{% if customer.b2b? %}yes{% else %}no{% endif %}"
+    data-proxy="/apps/sales-rep/prepared-cart"
+    data-cart-add="{{ routes.cart_add_url }}.js"
+    data-cart-clear="{{ routes.cart_clear_url }}.js"
+    data-cart-page="{{ routes.cart_url }}"
+    data-cart-json="{{ routes.cart_url }}.js"
+    data-auto-open="{{ block.settings.auto_open }}"
+    style="--sro-pc-accent: {{ block.settings.accent_color | default: '#303030' }};"
+  >
+    <script type="application/json" data-sro-pc-texts>{{ sro_pc_texts }}</script>
+  </div>
+  {{ 'prepared-cart.css' | asset_url | stylesheet_tag }}
+  <script src="{{ 'prepared-cart.js' | asset_url }}" defer></script>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Sales rep cart",
+  "target": "body",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "auto_open",
+      "label": "Open the product list automatically",
+      "info": "Once per visit. Otherwise a small box in the corner shows that an order is waiting.",
+      "default": false
+    },
+    {
+      "type": "checkbox",
+      "id": "debug",
+      "label": "Show status line (troubleshooting)",
+      "info": "Shows a small line at the bottom of the page with the state of this box. Turn off when everything works.",
+      "default": false
+    },
+    {
+      "type": "color",
+      "id": "accent_color",
+      "label": "Button color",
+      "default": "#303030"
+    }
+  ]
+}
+{% endschema %}

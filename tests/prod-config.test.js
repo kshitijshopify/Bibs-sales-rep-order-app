@@ -64,7 +64,7 @@ test("the app's own shopify.app.toml has the production URL", () => {
   const appToml = readFileSync(new URL("../shopify.app.toml", import.meta.url), "utf8");
   const { errors, config } = checkProductionConfig({ toml: appToml });
   assert.deepEqual(errors, []);
-  assert.equal(config.scopes, "read_products,read_publications,read_inventory,read_customers,read_companies,read_orders,read_draft_orders,write_draft_orders");
+  assert.equal(config.scopes, "read_products,read_publications,read_inventory,read_customers,read_companies,read_orders,read_draft_orders,write_draft_orders,write_app_proxy");
 });
 
 test("toml and env helpers", () => {

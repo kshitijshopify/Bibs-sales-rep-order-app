@@ -29,3 +29,15 @@ export function gidList(type, value, limit = 50) {
     .filter(Boolean);
   return [...new Set(ids)].slice(0, limit);
 }
+
+/**
+ * Admin page of a company, or of one of its locations ("press the company name").
+ * Opened with target="_top" from the embedded app. null without a valid company ID.
+ */
+export function companyAdminUrl(companyId, locationId = null) {
+  const company = numericId(companyId);
+  if (!company) return null;
+  if (locationId === null || locationId === undefined) return `shopify://admin/companies/${company}`;
+  const location = numericId(locationId);
+  return location ? `shopify://admin/companies/${company}/locations/${location}` : null;
+}

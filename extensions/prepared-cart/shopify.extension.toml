@@ -1,0 +1,5 @@
+# Theme app extension: the "prepared by your sales rep" box on the store.
+# Turn it on in the theme editor: Theme settings → App embeds → "Sales rep cart".
+name = "prepared-cart"
+type = "theme"
+uid = "1eb0b91b-208d-0db5-5af8-a65f518dcd4b08d7cd1e"

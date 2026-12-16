@@ -117,7 +117,8 @@ export function ProductDialog({ card, detail, history, cartLines, onQuantity, on
 
   const title = product?.title ?? card?.title ?? "Product";
   const image = product?.image ?? card?.image;
-  const currency = product?.variants?.[0]?.currency ?? card?.currency;
+  // The first priced variant: a variant without a price has no currency.
+  const currency = product?.variants?.find((variant) => variant.currency)?.currency ?? card?.currency;
 
   return (
     // The backdrop closes the window on click; Escape does the same from the keyboard.

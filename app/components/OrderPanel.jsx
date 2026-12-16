@@ -3,8 +3,8 @@
 // "Save as draft order".
 import { useState } from "react";
 import { QuantityStepper } from "./QuantityStepper.jsx";
-import { SelectField, TextAreaField, TextField, flag } from "./fields.jsx";
-import { formatMoney } from "../lib/money.js";
+import { CheckboxField, SelectField, TextAreaField, TextField, flag } from "./fields.jsx";
+import { formatMoney, shortDate } from "../lib/money.js";
 import { quantityProblem, unitPriceFor } from "../lib/quantity.js";
 import { lineTotal, linesByProduct } from "../lib/cart.js";
 
@@ -14,7 +14,7 @@ function CalculationBox({ calculation, differences, cartCurrency }) {
   const rows = [
     ["Subtotal", calculation.subtotal],
     calculation.discounts ? ["Discounts", -calculation.discounts] : null,
-    ["Shipping", calculation.shipping],
+    [calculation.defaultShipping ? `Shipping (${calculation.defaultShipping.title})` : "Shipping", calculation.shipping],
     [calculation.taxesIncluded ? "Tax (included)" : "Tax", calculation.tax],
   ].filter(Boolean);
   return (
@@ -66,9 +66,17 @@ export function OrderPanel({
   onContact,
   onNote,
   onPoNumber,
+  defaultShipping,
+  onAddShipping,
   onClear,
   onCalculate,
   onSave,
+  onSendToCart,
+  sending,
+  preparedCart,
+  embedUrl,
+  sent,
+  onDismissSent,
   calculating,
   saving,
   calculation,
@@ -81,20 +89,34 @@ export function OrderPanel({
   addingLastOrder,
 }) {
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const groups = linesByProduct(cart);
   const currency = summary.currency ?? location.currency;
   const contactOptions = location.contacts.map((contact) => ({
     value: contact.id,
     label: `${contact.name}${contact.email ? ` (${contact.email})` : ""}${contact.isMainContact ? " · main contact" : ""}`,
   }));
-  const blockers = [];
-  if (!summary.lineCount) blockers.push("Add products first.");
-  if (!cart.contactId) blockers.push("Choose who the order is for.");
-  if (summary.problems) blockers.push(`${summary.problems} line(s) break the quantity rules.`);
+  // Problems with the lines stop both "Save as draft order" and "Send to customer's cart";
+  // the contact is only needed for the draft order.
+  const lineBlockers = [];
+  if (!summary.lineCount) lineBlockers.push("Add products first.");
+  if (summary.problems) lineBlockers.push(`${summary.problems} line(s) break the quantity rules.`);
   const unavailableGroups = groups.filter((group) => group.productId && unavailableProductIds?.has(group.productId));
   if (unavailableGroups.length) {
-    blockers.push(`${unavailableGroups.length} product(s) are not in this customer's catalog any more. Remove them first.`);
+    lineBlockers.push(`${unavailableGroups.length} product(s) are not in this customer's catalog any more. Remove them first.`);
   }
+  const blockers = cart.contactId ? lineBlockers : [...lineBlockers, "Choose who the order is for."];
+  const busy = calculating || saving || sending;
+  // The page reloads the latest prepared cart after every send, so this is always current.
+  const replacesOpen = preparedCart?.status === "open";
+  const sendToCart = () => {
+    if (replacesOpen && !confirmReplace) {
+      setConfirmReplace(true);
+      return;
+    }
+    setConfirmReplace(false);
+    onSendToCart();
+  };
 
   return (
     <div className="sro-panel">
@@ -111,6 +133,12 @@ export function OrderPanel({
             {created.total !== null ? `Total ${formatMoney(created.total, created.currency)}. ` : ""}It is in Shopify Admin → Orders →
             Drafts.
           </s-paragraph>
+          {created.shipping ? (
+            <s-paragraph>
+              Shipping: {created.shipping.title}
+              {created.shipping.amount !== null ? ` (${formatMoney(created.shipping.amount, created.currency)})` : ""}
+            </s-paragraph>
+          ) : null}
           {created.warning ? <s-paragraph>{created.warning}</s-paragraph> : null}
           <s-stack direction="inline" gap="small-200">
             <s-button href={`shopify://admin/draft_orders/${created.legacyId}`} target="_top">
@@ -120,6 +148,28 @@ export function OrderPanel({
               Close
             </s-button>
           </s-stack>
+        </s-banner>
+      ) : null}
+
+      {sent ? (
+        <s-banner tone="success" heading="Sent to the customer's cart">
+          <s-paragraph>
+            {sent.lineCount} {sent.lineCount === 1 ? "line" : "lines"} ({sent.units} units). When someone from {location.name} logs in on the
+            store, they see the products and can add them to their cart (or empty the cart first). Prices are their own catalog prices.
+          </s-paragraph>
+          <s-paragraph>
+            Nothing on the store? The “Sales rep cart” app embed must be on in the theme
+            {embedUrl ? (
+              <>
+                {" "}
+                (<s-link href={embedUrl} target="_blank">turn it on</s-link>)
+              </>
+            ) : null}
+            . Its setting “Show status line” shows the reason on the store page.
+          </s-paragraph>
+          <s-button variant="tertiary" onClick={onDismissSent}>
+            Close
+          </s-button>
         </s-banner>
       ) : null}
 
@@ -198,6 +248,18 @@ export function OrderPanel({
 
       <TextField label="PO number (optional)" value={cart.poNumber} onChange={onPoNumber} maxLength={255} />
       <TextAreaField label="Note (optional)" value={cart.note} onChange={onNote} rows={2} maxLength={5000} />
+      {defaultShipping?.enabled ? (
+        <CheckboxField
+          label="Add shipping to the draft order"
+          checked={cart.addShipping !== false}
+          onChange={onAddShipping}
+          details={
+            defaultShipping.match
+              ? `The cheapest rate with “${defaultShipping.match}” in its name for the customer's address (else the cheapest rate). Change it in Shopify if needed.`
+              : "The cheapest rate for the customer's address. Change it in Shopify if needed."
+          }
+        />
+      ) : null}
 
       {calculation ? <CalculationBox calculation={calculation} differences={differences} cartCurrency={summary.currency} /> : null}
       {error ? (
@@ -212,7 +274,7 @@ export function OrderPanel({
         <s-button
           onClick={onCalculate}
           {...flag("loading", calculating)}
-          {...flag("disabled", Boolean(blockers.length) || calculating || saving)}
+          {...flag("disabled", Boolean(blockers.length) || busy)}
         >
           Check prices
         </s-button>
@@ -220,11 +282,41 @@ export function OrderPanel({
           variant="primary"
           onClick={onSave}
           {...flag("loading", saving)}
-          {...flag("disabled", Boolean(blockers.length) || calculating || saving)}
+          {...flag("disabled", Boolean(blockers.length) || busy)}
         >
           Save as draft order
         </s-button>
       </div>
+
+      {groups.length ? (
+        <div className="sro-panel__send">
+          {confirmReplace ? (
+            <span className="sro-muted sro-small">
+              The customer already has products from you waiting ({shortDate(preparedCart.createdAt)}). Sending replaces them.
+            </span>
+          ) : null}
+          <s-button onClick={sendToCart} {...flag("loading", sending)} {...flag("disabled", Boolean(lineBlockers.length) || busy)}>
+            {confirmReplace ? "Replace and send" : "Send to customer's cart"}
+          </s-button>
+          {confirmReplace ? (
+            <s-button variant="tertiary" onClick={() => setConfirmReplace(false)}>
+              Cancel
+            </s-button>
+          ) : (
+            <span className="sro-muted sro-small">
+              Instead of a draft order: the customer adds the products to their cart on the store.
+              {embedUrl ? (
+                <>
+                  {" "}
+                  <s-link href={embedUrl} target="_blank">
+                    Store box not showing?
+                  </s-link>
+                </>
+              ) : null}
+            </span>
+          )}
+        </div>
+      ) : null}
 
       {groups.length ? (
         <div className="sro-panel__clear">

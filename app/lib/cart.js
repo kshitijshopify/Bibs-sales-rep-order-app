@@ -7,7 +7,7 @@ import { fixQuantity, normalizeRule, quantityProblem, unitPriceFor } from "./qua
 const STORAGE_PREFIX = "bibs-sro";
 export const MAX_CART_LINES = 250;
 
-export const emptyCart = () => ({ lines: {}, contactId: null, note: "", poNumber: "" });
+export const emptyCart = () => ({ lines: {}, contactId: null, note: "", poNumber: "", addShipping: true });
 export const cartStorageKey = (shop, locationId) => `${STORAGE_PREFIX}:cart:${shop}:${locationId}`;
 export const recentStorageKey = (shop) => `${STORAGE_PREFIX}:recent:${shop}`;
 
@@ -49,6 +49,7 @@ export function readCart(storage, key) {
       contactId: typeof data?.contactId === "string" ? data.contactId : null,
       note: typeof data?.note === "string" ? data.note : "",
       poNumber: typeof data?.poNumber === "string" ? data.poNumber : "",
+      addShipping: data?.addShipping !== false,
     };
   } catch {
     return emptyCart();
@@ -179,6 +180,17 @@ export function priceDifferences(cart, calculatedLines, calculatedCurrency = nul
 
 /** The cart as plain { variantId, quantity } lines for the server. */
 export const cartLinesForServer = (cart) => Object.values(cart.lines).map((line) => ({ variantId: line.variantId, quantity: line.quantity }));
+
+/** Lines for "Send to customer's cart": also what the store shows (title, variant, SKU, image). */
+export const preparedLinesForServer = (cart) =>
+  Object.values(cart.lines).map((line) => ({
+    variantId: line.variantId,
+    quantity: line.quantity,
+    productTitle: line.productTitle,
+    variantTitle: line.variantTitle,
+    sku: line.sku,
+    image: line.image,
+  }));
 
 /** Recently opened locations (newest first, max 8). */
 export function addRecent(list, entry, max = 8) {

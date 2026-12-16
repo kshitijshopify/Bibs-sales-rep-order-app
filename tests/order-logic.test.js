@@ -227,5 +227,5 @@ test("calculate and create read Shopify's answer, userErrors are reported", asyn
     async () => ({ draftOrderCreate: { draftOrder: { id: "gid://shopify/DraftOrder/5", legacyResourceId: "5", name: "#D5", totalPriceSet: money(60) }, userErrors: [] } }),
     {},
   );
-  assert.deepEqual(draft, { id: "gid://shopify/DraftOrder/5", legacyId: "5", name: "#D5", total: 60, currency: "EUR", warning: null });
+  assert.deepEqual(draft, { id: "gid://shopify/DraftOrder/5", legacyId: "5", name: "#D5", total: 60, currency: "EUR", shipping: null, warning: null });
 });
