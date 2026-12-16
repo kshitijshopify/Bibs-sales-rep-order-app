@@ -31,6 +31,13 @@ url = "/proxy"
 prefix = "apps"
 subpath = "sales-rep"
 
+[network_access]
+# Shopify requires apps with a theme app extension or an app proxy to declare the external
+# servers their storefront code contacts. The "Sales rep cart" embed only calls the store's
+# own origin (/apps/sales-rep/... and /cart/*.js) and loads its files from Shopify, so the
+# list is empty. If code ever calls another server from the storefront, add its https origin.
+allowed_sources = []
+
 [webhooks]
 api_version = "2027-01"
 
