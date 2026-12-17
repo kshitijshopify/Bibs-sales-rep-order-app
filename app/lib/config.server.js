@@ -21,8 +21,13 @@ export function shippingSetting(raw) {
 /**
  * - ORDER_HISTORY_MAX_ORDERS (default 80): newest orders of the location read for
  *   "previously ordered". 0 turns the feature off.
- * - CATALOG_CACHE_MINUTES (default 10): how long a location's catalog and order
- *   history stay in memory ("Refresh" in the app skips the cache).
+ * - CATALOG_CACHE_MINUTES (default 15): how long a location's catalog and order
+ *   history stay in memory. An order page that stays open re-reads them by itself after the
+ *   same time (0 = no cache, no automatic refresh). "Refresh catalog" in the app does it at once.
+ * - CATALOG_CHANGE_CHECK_SECONDS (default 60): a cached catalog older than this is checked with one
+ *   small query when a page asks for it; if products shown in the list changed in Shopify (tags,
+ *   title, type, vendor, category, status, new products) it is read again before its time is up.
+ *   0 = no check.
  * - ACCESS_LOG_RETENTION_DAYS (default 180): access log rows older than this are deleted.
  * - DRAFT_ORDER_TAG (default "sales-rep-app"): tag on every draft order the app creates.
  * - CURRENCY_BY_COUNTRY (default "DK:DKK") and DEFAULT_CURRENCY (default "EUR"): the
@@ -43,7 +48,8 @@ export function readConfig(env = process.env) {
   return {
     currencyRules: parseCurrencyRules(env.CURRENCY_BY_COUNTRY, env.DEFAULT_CURRENCY),
     historyMaxOrders: intSetting(env, "ORDER_HISTORY_MAX_ORDERS", 80, { min: 0, max: 500 }),
-    cacheMinutes: intSetting(env, "CATALOG_CACHE_MINUTES", 10, { min: 0, max: 240 }),
+    cacheMinutes: intSetting(env, "CATALOG_CACHE_MINUTES", 15, { min: 0, max: 240 }),
+    catalogChangeCheckSeconds: intSetting(env, "CATALOG_CHANGE_CHECK_SECONDS", 60, { min: 0, max: 3600 }),
     accessLogRetentionDays: intSetting(env, "ACCESS_LOG_RETENTION_DAYS", 180, { min: 1, max: 3650 }),
     draftOrderTag: tag ? tag.slice(0, 40) : "sales-rep-app",
     defaultShipping: shippingSetting(env.DEFAULT_SHIPPING_RATE),

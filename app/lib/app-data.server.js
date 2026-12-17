@@ -8,6 +8,7 @@ import { createTtlCache } from "./cache.server.js";
 import { config } from "./config.server.js";
 import { loadLocation } from "./location.server.js";
 import { loadCatalog } from "./catalog.server.js";
+import { createChangeDetector } from "./catalog-changes.server.js";
 import { loadOrderHistory } from "./order-history.server.js";
 import { loadProductDetail } from "./product-detail.server.js";
 import { logAccess } from "./access-log.server.js";
@@ -28,6 +29,7 @@ const minutes = (n) => n * 60 * 1000;
 // Location data (contacts, open drafts) changes more often than products: short cache.
 const locationCache = createTtlCache({ ttlMs: Math.min(minutes(config.cacheMinutes), minutes(1)), maxEntries: 100 });
 const catalogCache = createTtlCache({ ttlMs: minutes(config.cacheMinutes), maxEntries: 50 });
+const changeDetector = createChangeDetector({ minAgeSeconds: config.catalogChangeCheckSeconds });
 const historyCache = createTtlCache({ ttlMs: minutes(config.cacheMinutes), maxEntries: 100 });
 const productCache = createTtlCache({ ttlMs: minutes(Math.min(config.cacheMinutes, 5)), maxEntries: 600 });
 const conversionCache = createTtlCache({ ttlMs: minutes(config.cacheMinutes), maxEntries: 100 });
@@ -111,15 +113,19 @@ async function pricesInOrderCurrency(ctx, location, products, catalogCurrency, {
 export async function getCatalogAndHistory(ctx, location, { force = false } = {}) {
   const key = `${ctx.shop}|${location.id}`;
   const started = Date.now();
+  // A cached catalog is read again early when products shown in the list changed in Shopify.
+  const cached = force ? undefined : catalogCache.get(key);
+  const outdated = cached ? await changeDetector.isOutdated({ key, graphql: ctx.graphql, catalog: cached }) : false;
   const [catalog, history, ranking] = await Promise.all([
     catalogCache.wrap(
       key,
-      async () => ({
-        ...(await loadCatalog(ctx.graphql, { locationId: location.id, visibility: location.visibility, maxProducts: config.maxCatalogProducts })),
-        // When Shopify was asked (the cached catalog can be minutes old): shown next to the product count.
-        fetchedAt: new Date().toISOString(),
-      }),
-      { force },
+      async () => {
+        // Taken before reading: a product changed while the list loads is caught by the next check.
+        const fetchedAt = new Date().toISOString();
+        const loaded = await loadCatalog(ctx.graphql, { locationId: location.id, visibility: location.visibility, maxProducts: config.maxCatalogProducts });
+        return { ...loaded, fetchedAt }; // shown next to the product count
+      },
+      { force: force || outdated },
     ),
     historyCache
       .wrap(key, () => loadOrderHistory(ctx.graphql, { locationId: location.id, maxOrders: config.historyMaxOrders }), { force })
@@ -148,7 +154,8 @@ export async function getCatalogAndHistory(ctx, location, { force = false } = {}
     `[catalog] ${ctx.shop} ${location.id}: ${catalog.products.length} products (${catalog.meta.mode}, ` +
       `${catalog.meta.sources} source(s), ${catalog.meta.scanned} scanned, ${catalog.meta.hiddenByContext} hidden by context)` +
       `, ${history.error ? `history failed: ${history.error.message}` : `${history.orderCount} orders`}` +
-      `, best selling: ${bestSelling.error ? `failed: ${bestSelling.error}` : `${bestSelling.ranked} ranked`} in ${Date.now() - started} ms`,
+      `, best selling: ${bestSelling.error ? `failed: ${bestSelling.error}` : `${bestSelling.ranked} ranked`}` +
+      `${outdated ? ", re-read early: products changed in Shopify" : ""} in ${Date.now() - started} ms`,
   );
   return { catalog: { ...catalog, products }, history, conversion, priceList, bestSelling };
 }

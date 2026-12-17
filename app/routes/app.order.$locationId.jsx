@@ -22,6 +22,7 @@ import { buildDraftInput, calculateDraft, createDraft } from "../lib/draft-order
 import { companyAdminUrl, numericId, toGid } from "../lib/ids.js";
 import { themeEmbedUrl } from "../lib/store-embed.js";
 import { fetchJson } from "../lib/fetch-json.js";
+import { autoRefreshCheckMs, shouldAutoRefresh } from "../lib/auto-refresh.js";
 import { formatMoney, shortDate, timeText } from "../lib/money.js";
 import { mainPriceCurrency } from "../lib/currency.js";
 import {
@@ -94,6 +95,7 @@ export const loader = async ({ request, params }) => {
       defaultShipping: config.defaultShipping,
       quickFilters: config.quickFilters,
       phaseOutTag: config.phaseOutTag,
+      catalogRefreshMinutes: config.cacheMinutes,
       error: null,
     };
   } catch (error) {
@@ -159,7 +161,7 @@ export const shouldRevalidate = ({ actionResult, defaultShouldRevalidate }) =>
 
 export default function OrderPage() {
   // Defaults keep the page working when the loader data is older than this code (dev server without a reload).
-  const { shop, location, preparedCart, embedUrl, defaultShipping, quickFilters = [], phaseOutTag = "Phase out", error } = useLoaderData();
+  const { shop, location, preparedCart, embedUrl, defaultShipping, quickFilters = [], phaseOutTag = "Phase out", catalogRefreshMinutes = 30, error } = useLoaderData();
   if (!location) {
     return (
       <s-page heading="Customer">
@@ -184,6 +186,7 @@ export default function OrderPage() {
       defaultShipping={defaultShipping}
       quickFilters={quickFilters}
       phaseOutTag={phaseOutTag}
+      catalogRefreshMinutes={catalogRefreshMinutes}
     />
   );
 }
@@ -271,7 +274,7 @@ function useCart(shop, location) {
   return [cart, setCart];
 }
 
-function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping, quickFilters, phaseOutTag }) {
+function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping, quickFilters, phaseOutTag, catalogRefreshMinutes }) {
   const shopify = useAppBridge();
   const locationParam = numericId(location.id);
 
@@ -314,11 +317,14 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
 
   // ---- catalog + order history ----
   const [catalog, setCatalog] = useState({ status: "loading", products: null, history: null });
+  const lastCatalogAttempt = useRef(Date.now());
   const loadCatalog = useCallback(
-    async (refresh = false) => {
+    async (refresh = false, { background = false } = {}) => {
+      lastCatalogAttempt.current = Date.now();
       setCatalog((c) => ({ ...c, status: c.products ? "refreshing" : "loading", error: null }));
       const body = await fetchJson(`/app/api/catalog?location=${locationParam}${refresh ? "&refresh=1" : ""}`);
-      if (body.error) setCatalog((c) => ({ ...c, status: c.products ? "ready" : "error", error: body.error }));
+      // An automatic refresh that fails keeps the list on screen without an error banner.
+      if (body.error) setCatalog((c) => ({ ...c, status: c.products ? "ready" : "error", error: background && c.products ? null : body.error }));
       else setCatalog({ status: "ready", ...body, error: null });
     },
     [locationParam],
@@ -637,6 +643,44 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
     />
   );
 
+  // ---- refresh the catalog: by hand ("Refresh catalog") and by itself while the page stays open ----
+  const openIdRef = useRef(null);
+  openIdRef.current = openId;
+  const statusRef = useRef(catalog.status);
+  statusRef.current = catalog.status;
+  const refreshCatalog = ({ background = false } = {}) => {
+    // The variants of an open product window stay on screen; they are dropped at the next refresh.
+    if (!openIdRef.current) setDetails({});
+    loadCatalog(true, { background });
+    collections.loadList(true);
+    const shown = [...(collectionId ? [collectionId] : []), ...searchCollections.map((c) => c.id)];
+    if (shown.length) ensureCollections(shown, { refresh: true });
+  };
+  const refreshRef = useRef(refreshCatalog);
+  refreshRef.current = refreshCatalog;
+
+  const autoRefreshMs = (catalogRefreshMinutes ?? 0) * 60_000;
+  useEffect(() => {
+    if (!(autoRefreshMs > 0)) return undefined;
+    const check = () => {
+      const due = shouldAutoRefresh({
+        now: Date.now(),
+        lastAttempt: lastCatalogAttempt.current,
+        intervalMs: autoRefreshMs,
+        status: statusRef.current,
+        visible: document.visibilityState !== "hidden",
+      });
+      if (due) refreshRef.current({ background: true });
+    };
+    const timer = window.setInterval(check, autoRefreshCheckMs(autoRefreshMs));
+    // Back on this tab after a long time: do not wait for the next tick.
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [autoRefreshMs]);
+
   const openCard = openId ? productsById.get(openId) : null;
   const loading = catalog.status === "loading";
 
@@ -647,13 +691,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
       </s-link>
       <s-button
         slot="secondary-actions"
-        onClick={() => {
-          setDetails({});
-          loadCatalog(true);
-          collections.loadList(true);
-          const shown = [...(collectionId ? [collectionId] : []), ...searchCollections.map((c) => c.id)];
-          if (shown.length) ensureCollections(shown, { refresh: true });
-        }}
+        onClick={() => refreshCatalog()}
         {...flag("disabled", loading || catalog.status === "refreshing")}
       >
         Refresh catalog
@@ -754,7 +792,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
                   : collectionLoading
                     ? "Loading the collection…"
                     : `${filtered.length} of ${products.length} products${catalog.status === "refreshing" ? " · refreshing…" : ""}${
-                        timeText(catalog.catalogFetchedAt) ? ` · catalog from ${timeText(catalog.catalogFetchedAt)} (Refresh catalog after changing tags or prices)` : ""
+                        timeText(catalog.catalogFetchedAt) ? ` · catalog from ${timeText(catalog.catalogFetchedAt)} (${autoRefreshMs > 0 ? `updates itself every ${catalogRefreshMinutes} min; ` : ""}Refresh catalog updates it now)` : ""
                       }`}
                 {selectedCollection?.truncated ? " · only the first 5,000 products of this collection are used" : ""}
                 {catalog.bestSelling?.error ? ` · best-selling order not available (${catalog.bestSelling.error})` : ""}

@@ -19,7 +19,7 @@ A BIBS staff member, the travelling sales rep, uses the app inside Shopify Admin
 |---|---|---|
 | Company contact name and email | Choose who the draft order is for | Not stored by the app. Read from Shopify when the page opens. |
 | Company location shipping/billing address (no phone) | Show "ship to" and put it on the draft order | Not stored by the app. Read from Shopify and sent to Shopify. |
-| The location's previous orders (product, variant and quantity only) | Show previously ordered products first | Summarised in server memory for at most `CATALOG_CACHE_MINUTES` (default 10). Never written to disk. |
+| The location's previous orders (product, variant and quantity only) | Show previously ordered products first | Summarised in server memory for at most `CATALOG_CACHE_MINUTES` (default 15). Never written to disk. |
 | The order being built (variants, quantities, PO number, note) | The draft order | In the sales rep's browser (localStorage) until it is saved as a draft order in Shopify, then cleared. |
 | An order sent to the customer's cart (company location ID, variant IDs, product titles, SKUs, image URLs, quantities) | Offer it to the location on the store | App database (`PreparedCart`). No names, emails or addresses. Offered for `PREPARED_CART_DAYS` (default 30), deleted after `PREPARED_CART_RETENTION_DAYS` (default 180). |
 | The logged-in store customer's ID (from Shopify's signed app proxy request) | Check that they buy for that location before showing the cart | Not stored. The yes/no answer is kept in server memory for 10 minutes. |

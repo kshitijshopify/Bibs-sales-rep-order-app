@@ -49,5 +49,5 @@ git-ignored) and `docs/DATA-PROTECTION.md`. Deploy with `npm run deploy`, which 
 
 ## Settings (environment variables, all optional)
 
-`ORDER_HISTORY_MAX_ORDERS` (80), `CATALOG_CACHE_MINUTES` (10), `ACCESS_LOG_RETENTION_DAYS` (180),
+`ORDER_HISTORY_MAX_ORDERS` (80), `CATALOG_CACHE_MINUTES` (15), `CATALOG_CHANGE_CHECK_SECONDS` (60), `ACCESS_LOG_RETENTION_DAYS` (180),
 `DRAFT_ORDER_TAG` (`sales-rep-app`).
