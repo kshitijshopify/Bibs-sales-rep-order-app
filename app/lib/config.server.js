@@ -1,6 +1,7 @@
 /* eslint-env node */
 // App settings from environment variables. All are optional.
 import { parseCurrencyRules } from "./currency.js";
+import { parseQuickFilters, phaseOutTagSetting } from "./quick-filters.js";
 
 function intSetting(env, name, fallback, { min, max }) {
   const raw = String(env[name] ?? "").trim();
@@ -30,6 +31,10 @@ export function shippingSetting(raw) {
  *   name contains this text (else the cheapest rate). "off" adds no shipping.
  * - BEST_SELLING_COLLECTION (no default): handle or ID of a collection with all products;
  *   its "Best selling" order sorts the products the customer has not ordered before.
+ * - QUICK_FILTERS (default: tags "Qty:Flow Pack", "Glow" and "Type:Colour"): the chips under the search
+ *   box. JSON like [{"label":"Glow","tag":"Glow"},{"label":"Hats","category":"Hats"}] (tag = exact
+ *   product tag, category = product category or type); "off" = no chips.
+ * - PHASE_OUT_TAG (default "Phase out"): products with this tag get a "Phase out" label; "off" = none.
  * - PREPARED_CART_DAYS (default 30): how long a cart the rep sent to a customer is offered
  *   on the store. PREPARED_CART_RETENTION_DAYS (default 180): when it is deleted.
  */
@@ -45,6 +50,8 @@ export function readConfig(env = process.env) {
     preparedCartDays: intSetting(env, "PREPARED_CART_DAYS", 30, { min: 1, max: 365 }),
     preparedCartRetentionDays: intSetting(env, "PREPARED_CART_RETENTION_DAYS", 180, { min: 7, max: 3650 }),
     bestSellingCollection: String(env.BEST_SELLING_COLLECTION ?? "").trim().slice(0, 255) || null,
+    quickFilters: parseQuickFilters(env.QUICK_FILTERS),
+    phaseOutTag: phaseOutTagSetting(env.PHASE_OUT_TAG),
     maxCatalogProducts: 5000,
   };
 }

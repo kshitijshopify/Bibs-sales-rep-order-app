@@ -34,7 +34,7 @@ export function buildProductQuery(publicationCount) {
       publishedAt
       ${productChecks}
       hasOnlyDefaultVariant
-      featuredMedia { preview { image { url(transform: { maxWidth: 640, maxHeight: 640 }) altText } } }
+      featuredMedia { preview { image { url(transform: { maxWidth: 640, maxHeight: 640 }) large: url(transform: { maxWidth: 1600, maxHeight: 1600 }) altText } } }
       publishedInContext(context: { companyLocationId: $location })
       variants(first: ${VARIANTS_PER_PAGE}, after: $after) {
         nodes {
@@ -46,7 +46,7 @@ export function buildProductQuery(publicationCount) {
           inventoryPolicy
           inventoryItem { tracked }
           selectedOptions { name value }
-          media(first: 1) { nodes { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) altText } } } }
+          media(first: 1) { nodes { preview { image { url(transform: { maxWidth: 160, maxHeight: 160 }) large: url(transform: { maxWidth: 1600, maxHeight: 1600 }) altText } } } }
           ${checks}
           contextualPricing(context: { companyLocationId: $location }) {
             price { amount currencyCode }
@@ -77,6 +77,7 @@ export function normalizeVariant(node, publicationCount) {
     sku: node.sku || null,
     options: (node.selectedOptions ?? []).map((option) => ({ name: option.name, value: option.value })),
     image: node.media?.nodes?.[0]?.preview?.image?.url ?? null,
+    imageLarge: node.media?.nodes?.[0]?.preview?.image?.large ?? null,
     availableForSale: node.availableForSale !== false,
     inventoryQuantity: Number.isFinite(node.inventoryQuantity) ? node.inventoryQuantity : null,
     continueSelling: node.inventoryPolicy === "CONTINUE",
@@ -133,6 +134,7 @@ export async function loadProductDetail(graphql, { productId, locationId, public
         tags: node.tags ?? [],
         singleVariant: Boolean(node.hasOnlyDefaultVariant),
         image: image?.url ?? null,
+        imageLarge: image?.large ?? null,
         imageAlt: image?.altText || node.title,
         visible: node.status === "ACTIVE" && node.publishedInContext !== false && onLocationChannel(node, pubs.length),
       };

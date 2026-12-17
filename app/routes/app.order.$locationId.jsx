@@ -54,6 +54,7 @@ import {
 import { SearchField, SelectField, flag } from "../components/fields.jsx";
 import { ProductCard } from "../components/ProductCard.jsx";
 import { ProductDialog } from "../components/ProductDialog.jsx";
+import { productLabels, quickFilterCounts } from "../lib/quick-filters.js";
 import { OrderPanel } from "../components/OrderPanel.jsx";
 import styles from "../styles/order.css?url";
 
@@ -91,6 +92,8 @@ export const loader = async ({ request, params }) => {
       preparedCart,
       embedUrl: themeEmbedUrl(ctx.shop, appApiKey()),
       defaultShipping: config.defaultShipping,
+      quickFilters: config.quickFilters,
+      phaseOutTag: config.phaseOutTag,
       error: null,
     };
   } catch (error) {
@@ -155,7 +158,7 @@ export const shouldRevalidate = ({ actionResult, defaultShouldRevalidate }) =>
   actionResult?.intent === "calculate" ? false : defaultShouldRevalidate;
 
 export default function OrderPage() {
-  const { shop, location, preparedCart, embedUrl, defaultShipping, error } = useLoaderData();
+  const { shop, location, preparedCart, embedUrl, defaultShipping, quickFilters, phaseOutTag, error } = useLoaderData();
   if (!location) {
     return (
       <s-page heading="Customer">
@@ -170,7 +173,18 @@ export default function OrderPage() {
       </s-page>
     );
   }
-  return <OrderBuilder key={location.id} shop={shop} location={location} preparedCart={preparedCart} embedUrl={embedUrl} defaultShipping={defaultShipping} />;
+  return (
+    <OrderBuilder
+      key={location.id}
+      shop={shop}
+      location={location}
+      preparedCart={preparedCart}
+      embedUrl={embedUrl}
+      defaultShipping={defaultShipping}
+      quickFilters={quickFilters}
+      phaseOutTag={phaseOutTag}
+    />
+  );
 }
 
 const PAGE_SIZE = 48;
@@ -256,7 +270,7 @@ function useCart(shop, location) {
   return [cart, setCart];
 }
 
-function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping }) {
+function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping, quickFilters, phaseOutTag }) {
   const shopify = useAppBridge();
   const locationParam = numericId(location.id);
 
@@ -405,6 +419,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
   // ---- filters ----
   const [search, setSearch] = useState("");
   const [selectedTags, setSelectedTags] = useState([]);
+  const [selectedQuick, setSelectedQuick] = useState([]);
   const [productType, setProductType] = useState("");
   const [onlyOrdered, setOnlyOrdered] = useState(false);
   const [sort, setSort] = useState("ordered");
@@ -426,7 +441,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
     return () => controller.abort();
   }, [search]);
 
-  useEffect(() => setLimit(PAGE_SIZE), [search, selectedTags, productType, onlyOrdered, sort, collectionId]);
+  useEffect(() => setLimit(PAGE_SIZE), [search, selectedTags, selectedQuick, productType, onlyOrdered, sort, collectionId]);
 
   // Collection names in the search: "SS27" also finds the products of a collection called SS27.
   const searchCollections = useMemo(() => matchCollections(collections.list.collections, search), [collections.list.collections, search]);
@@ -467,26 +482,30 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
   const types = useMemo(() => productTypes(products), [products]);
   const ranked = useMemo(() => hasSalesRank(products), [products]);
   const sortOptions = useMemo(() => (ranked ? SORT_OPTIONS : SORT_OPTIONS.filter((o) => o.value !== "best_selling")), [ranked]);
+  const quickCounts = useMemo(() => quickFilterCounts(products, quickFilters), [products, quickFilters]);
+  const quick = useMemo(() => quickFilters.filter((filter) => selectedQuick.includes(filter.id)), [quickFilters, selectedQuick]);
   const filtered = useMemo(
     () =>
       sortProducts(
-        filterProducts(products, { search, tags: selectedTags, productType, onlyOrdered, history, skuMatches, collectionMatches, inCollection }),
+        filterProducts(products, { search, tags: selectedTags, quick, productType, onlyOrdered, history, skuMatches, collectionMatches, inCollection }),
         sort,
         history,
       ),
-    [products, search, selectedTags, productType, onlyOrdered, history, skuMatches, collectionMatches, inCollection, sort],
+    [products, search, selectedTags, quick, productType, onlyOrdered, history, skuMatches, collectionMatches, inCollection, sort],
   );
   const orderedCount = useMemo(
     () => (sort === "ordered" && history ? filtered.filter((p) => history.products?.[p.id]).length : 0),
     [filtered, sort, history],
   );
   const visible = filtered.slice(0, limit);
-  const filtersActive = Boolean(search || selectedTags.length || productType || onlyOrdered || collectionId);
+  const filtersActive = Boolean(search || selectedTags.length || selectedQuick.length || productType || onlyOrdered || collectionId);
 
   const toggleTag = (tag) => setSelectedTags((tags) => (tags.includes(tag) ? tags.filter((t) => t !== tag) : [...tags, tag]));
+  const toggleQuick = (id) => setSelectedQuick((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
   const clearFilters = () => {
     setSearch("");
     setSelectedTags([]);
+    setSelectedQuick([]);
     setProductType("");
     setOnlyOrdered(false);
     setCollectionId("");
@@ -658,6 +677,21 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
               </div>
               <SelectField label="Sort" hideLabel value={sort} options={sortOptions} onChange={setSort} />
             </div>
+            {quickFilters.length ? (
+              <div className="sro-toolbar__row sro-toolbar__quick">
+                <span className="sro-muted sro-small">Quick search</span>
+                {quickFilters.map((filter) => {
+                  const on = selectedQuick.includes(filter.id);
+                  return (
+                    <s-clickable-chip key={filter.id} color={on ? "strong" : "base"} onClick={() => toggleQuick(filter.id)}>
+                      {on ? "✓ " : ""}
+                      {filter.label}
+                      {products.length ? ` (${quickCounts[filter.id] ?? 0})` : ""}
+                    </s-clickable-chip>
+                  );
+                })}
+              </div>
+            ) : null}
             <div className="sro-toolbar__row sro-toolbar__chips">
               {history && Object.keys(history.products ?? {}).length ? (
                 <s-clickable-chip color={onlyOrdered ? "strong" : "base"} onClick={() => setOnlyOrdered((v) => !v)}>
@@ -771,7 +805,13 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
               {visible.map((product, index) => (
                 <Fragment key={product.id}>
                   {orderedCount > 0 && index === orderedCount ? <div className="sro-grid__heading">All other products{ranked ? " · best selling first" : ""}</div> : null}
-                  <ProductCard product={product} stats={history?.products?.[product.id]} units={units[product.id]} onOpen={openProduct} />
+                  <ProductCard
+                    product={product}
+                    stats={history?.products?.[product.id]}
+                    units={units[product.id]}
+                    labels={productLabels(product, phaseOutTag)}
+                    onOpen={openProduct}
+                  />
                 </Fragment>
               ))}
             </div>
@@ -819,6 +859,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping 
       {openId ? (
         <ProductDialog
           card={openCard}
+          labels={openCard ? productLabels(openCard, phaseOutTag) : []}
           detail={details[openId]}
           history={history}
           cartLines={cart.lines}

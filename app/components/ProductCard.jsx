@@ -3,7 +3,7 @@
 // Variants are only shown after a click (ProductDialog).
 import { formatPriceRange, shortDate } from "../lib/money.js";
 
-export function ProductCard({ product, stats, units, onOpen }) {
+export function ProductCard({ product, stats, units, labels = [], onOpen }) {
   const variantText = product.singleVariant ? "1 variant" : `${product.variantsCount} variants`;
   return (
     <button type="button" className={`sro-card${units ? " sro-card--in-order" : ""}`} onClick={() => onOpen(product.id)}>
@@ -13,7 +13,16 @@ export function ProductCard({ product, stats, units, onOpen }) {
         ) : (
           <span className="sro-card__placeholder">No image</span>
         )}
-        {units ? <span className="sro-card__in-order">{units} in order</span> : null}
+        {labels.length ? (
+          <span className="sro-card__labels">
+            {labels.map((label) => (
+              <span key={label.id} className="sro-label">
+                {label.text}
+              </span>
+            ))}
+          </span>
+        ) : null}
+        {units ? <span className={`sro-card__in-order${labels.length ? " sro-card__in-order--low" : ""}`}>{units} in order</span> : null}
       </span>
       <span className="sro-card__body">
         <span className="sro-card__title">{product.title}</span>

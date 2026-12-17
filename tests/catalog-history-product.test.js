@@ -31,6 +31,7 @@ test("normalizeProduct keeps the card fields and the catalog price range", () =>
     productType: "Pacifier",
     vendor: "BIBS",
     tags: ["SS27"],
+    category: "",
     createdAt: "2026-01-01T00:00:00Z",
     image: "https://cdn/P1.jpg",
     imageAlt: "Colour",

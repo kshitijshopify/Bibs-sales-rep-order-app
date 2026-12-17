@@ -72,6 +72,7 @@
 .sro-toolbar__row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
 .sro-toolbar__search { flex: 1 1 280px; min-width: 0; }
 .sro-toolbar__chips:empty, .sro-toolbar__selects:empty { display: none; }
+.sro-toolbar__quick { align-items: center; }
 .sro-toolbar__selects > * { flex: 1 1 200px; max-width: 320px; }
 .sro-toolbar__count { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; min-height: 28px; }
 
@@ -96,6 +97,13 @@
   position: absolute; top: 8px; left: 8px; background: #303030; color: #fff; font-size: 12px; font-weight: 600;
   border-radius: 8px; padding: 2px 8px;
 }
+/* Product labels (like the storefront's PHASE OUT), top left of the image. */
+.sro-card__labels { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.sro-label {
+  display: inline-block; background: #e6dfd6; color: #5b5349; font-size: 11px; font-weight: 600; line-height: 1;
+  letter-spacing: 0.08em; text-transform: uppercase; border-radius: 6px; padding: 5px 8px;
+}
+.sro-card__in-order--low { top: auto; bottom: 8px; }
 .sro-card__body { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px 12px; }
 .sro-card__title {
   font-size: 13px; font-weight: 600; line-height: 1.35;
@@ -126,6 +134,19 @@
 .sro-dialog__heading { flex: 1; min-width: 0; display: grid; gap: 4px; font-size: 13px; }
 .sro-dialog__heading h2 { margin: 0; font-size: 17px; font-weight: 650; color: #303030; }
 .sro-dialog__tags { display: flex; flex-wrap: wrap; gap: 4px; }
+/* Small images that open full size (ImageViewer). */
+.sro-zoomable { cursor: zoom-in; border: 0; padding: 0; font: inherit; position: relative; }
+.sro-zoomable:focus-visible { outline: 2px solid #005bd3; outline-offset: 2px; }
+.sro-dialog__image.sro-zoomable::after {
+  content: "⤢"; position: absolute; right: 3px; bottom: 3px; font-size: 12px; line-height: 1; color: #303030;
+  background: rgba(255, 255, 255, 0.85); border-radius: 4px; padding: 2px 3px;
+}
+.sro-viewer {
+  position: fixed; inset: 0; z-index: 10; background: rgba(0, 0, 0, 0.92); cursor: zoom-out;
+  display: flex; align-items: center; justify-content: center; padding: 24px;
+}
+.sro-viewer img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.sro-viewer__close { position: absolute; top: 12px; right: 12px; background: #fff; }
 .sro-tag { background: #f1f1f1; color: #303030; border-radius: 6px; padding: 1px 6px; font-size: 12px; }
 .sro-dialog__body { flex: 1; overflow: auto; padding: 8px 16px 16px; display: grid; gap: 10px; align-content: start; }
 .sro-dialog__tools { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; padding-top: 8px; }

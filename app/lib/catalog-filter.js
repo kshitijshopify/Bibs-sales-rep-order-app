@@ -1,4 +1,5 @@
 // Search, filter and sort of the location's product list, in the browser.
+import { matchesQuickFilter } from "./quick-filters.js";
 
 export const SORT_OPTIONS = [
   { value: "ordered", label: "Previously ordered first" },
@@ -112,15 +113,15 @@ const asSet = (ids) => (ids instanceof Set ? ids : new Set(ids ?? []));
 
 /**
  * @param {Array} products
- * @param {{ search?: string, tags?: string[], productType?: string, onlyOrdered?: boolean, history?: object|null,
+ * @param {{ search?: string, tags?: string[], quick?: object[], productType?: string, onlyOrdered?: boolean, history?: object|null,
  *   skuMatches?: string[], collectionMatches?: Iterable<string>, inCollection?: Iterable<string>|null }} filters
- *  tags: products with ANY of the selected tags. skuMatches: product IDs found by SKU on the server.
+ *  tags: products with ANY of the selected tags. quick: the chosen quick filters (quick-filters.js); a product must match ALL of them. skuMatches: product IDs found by SKU on the server.
  *  collectionMatches: product IDs of collections whose title matches the search (they count as search hits).
  *  inCollection: product IDs of the collection chosen in the "Collection" filter (null = any collection).
  */
 export function filterProducts(
   products,
-  { search = "", tags = [], productType = "", onlyOrdered = false, history = null, skuMatches = [], collectionMatches = [], inCollection = null } = {},
+  { search = "", tags = [], quick = [], productType = "", onlyOrdered = false, history = null, skuMatches = [], collectionMatches = [], inCollection = null } = {},
 ) {
   const tokens = searchTokens(search);
   const wantedTags = tags.map((tag) => tag.toLowerCase());
@@ -131,6 +132,7 @@ export function filterProducts(
     if (collectionSet && !collectionSet.has(product.id)) return false;
     if (!matchesSearch(product, tokens) && !skuSet.has(product.id) && !collectionHits.has(product.id)) return false;
     if (wantedTags.length && !(product.tags ?? []).some((tag) => wantedTags.includes(tag.toLowerCase()))) return false;
+    if (quick.length && !quick.every((filter) => matchesQuickFilter(product, filter))) return false;
     if (productType && product.productType !== productType) return false;
     if (onlyOrdered && !history?.products?.[product.id]) return false;
     return true;

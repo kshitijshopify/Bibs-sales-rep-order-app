@@ -15,6 +15,7 @@ const PRODUCT_CARD_FIELDS = `
   productType
   vendor
   tags
+  category { fullName }
   createdAt
   hasOnlyDefaultVariant
   variantsCount { count }
@@ -67,6 +68,7 @@ export function normalizeProduct(node) {
     productType: node.productType || "",
     vendor: node.vendor || "",
     tags: node.tags ?? [],
+    category: node.category?.fullName ?? "",
     createdAt: node.createdAt ?? null,
     image: image?.url ?? null,
     imageAlt: image?.altText || node.title,

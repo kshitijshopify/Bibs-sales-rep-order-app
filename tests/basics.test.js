@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { gidList, numericId, toGid } from "../app/lib/ids.js";
 import { readConfig } from "../app/lib/config.server.js";
+import { DEFAULT_QUICK_FILTERS } from "../app/lib/quick-filters.js";
 import { createTtlCache } from "../app/lib/cache.server.js";
 import { logAccess, pruneAccessLog, resetPruneTimer } from "../app/lib/access-log.server.js";
 import { formatMoney, formatPriceRange } from "../app/lib/money.js";
@@ -26,7 +27,8 @@ test("config: defaults, limits and junk values", () => {
   assert.deepEqual(readConfig({}), {
     currencyRules: { byCountry: { DK: "DKK" }, fallback: "EUR" },
     historyMaxOrders: 80, cacheMinutes: 10, accessLogRetentionDays: 180, draftOrderTag: "sales-rep-app", maxCatalogProducts: 5000,
-    defaultShipping: { enabled: true, match: "standard" }, preparedCartDays: 30, preparedCartRetentionDays: 180, bestSellingCollection: null });
+    defaultShipping: { enabled: true, match: "standard" }, preparedCartDays: 30, preparedCartRetentionDays: 180, bestSellingCollection: null,
+    quickFilters: DEFAULT_QUICK_FILTERS, phaseOutTag: "Phase out" });
   const custom = readConfig({ ORDER_HISTORY_MAX_ORDERS: "9999", CATALOG_CACHE_MINUTES: "x", ACCESS_LOG_RETENTION_DAYS: "30", DRAFT_ORDER_TAG: " rep " });
   assert.equal(custom.historyMaxOrders, 500);
   assert.equal(custom.cacheMinutes, 10);

@@ -2,7 +2,8 @@
 // The product window: all variants of one product with the location's catalog price,
 // quantity rule, volume prices, stock and last ordered quantity. Quantities go straight
 // into the order (no separate "add to cart" step).
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ImageViewer } from "./ImageViewer.jsx";
 import { QuantityStepper } from "./QuantityStepper.jsx";
 import { formatMoney, shortDate } from "../lib/money.js";
 import { fixQuantity, quantityProblem, ruleText, unitPriceFor } from "../lib/quantity.js";
@@ -17,7 +18,7 @@ function stockText(variant) {
   return { text: `${variant.inventoryQuantity} in stock`, tone: "neutral" };
 }
 
-function VariantRow({ product, variant, quantity, lastOrdered, onQuantity }) {
+function VariantRow({ product, variant, quantity, lastOrdered, onQuantity, onZoom }) {
   const stock = stockText(variant);
   const rule = ruleText(variant.rule);
   const problem = quantityProblem(quantity, variant.rule);
@@ -25,7 +26,18 @@ function VariantRow({ product, variant, quantity, lastOrdered, onQuantity }) {
   const label = product.singleVariant ? product.title : `${product.title} – ${variant.title}`;
   return (
     <div className={`sro-variant${quantity ? " sro-variant--active" : ""}`}>
-      <span className="sro-variant__thumb">{variant.image ? <img src={variant.image} alt="" loading="lazy" /> : null}</span>
+      {variant.image ? (
+        <button
+          type="button"
+          className="sro-variant__thumb sro-zoomable"
+          aria-label={`Enlarge image of ${label}`}
+          onClick={() => onZoom({ src: variant.imageLarge ?? variant.image, fallback: variant.image, alt: label })}
+        >
+          <img src={variant.image} alt="" loading="lazy" />
+        </button>
+      ) : (
+        <span className="sro-variant__thumb" />
+      )}
       <span className="sro-variant__name">
         <span className="sro-variant__title">{product.singleVariant ? "Default" : variant.title}</span>
         <span className="sro-variant__sub">
@@ -67,13 +79,20 @@ function VariantRow({ product, variant, quantity, lastOrdered, onQuantity }) {
   );
 }
 
-export function ProductDialog({ card, detail, history, cartLines, onQuantity, onClose, onRetry }) {
+export function ProductDialog({ card, labels = [], detail, history, cartLines, onQuantity, onClose, onRetry }) {
   const dialogRef = useRef(null);
   const [filter, setFilter] = useState("");
+  // The image shown full size, if any: Escape closes it first, then the window.
+  const [zoom, setZoom] = useState(null);
+  const zoomRef = useRef(null);
+  zoomRef.current = zoom;
+  const closeZoom = useCallback(() => setZoom(null), []);
 
   useEffect(() => {
     const onKey = (event) => {
-      if (event.key === "Escape") onClose();
+      if (event.key !== "Escape") return;
+      if (zoomRef.current) setZoom(null);
+      else onClose();
     };
     window.addEventListener("keydown", onKey);
     const previous = document.body.style.overflow;
@@ -126,9 +145,30 @@ export function ProductDialog({ card, detail, history, cartLines, onQuantity, on
     <div className="sro-overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>
       <div className="sro-dialog" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={dialogRef}>
         <div className="sro-dialog__header">
-          <span className="sro-dialog__image">{image ? <img src={image} alt="" /> : null}</span>
+          {image ? (
+            <button
+              type="button"
+              className="sro-dialog__image sro-zoomable"
+              aria-label="Enlarge image"
+              title="Enlarge image"
+              onClick={() => setZoom({ src: product?.imageLarge ?? image, fallback: image, alt: product?.imageAlt ?? card?.imageAlt ?? title })}
+            >
+              <img src={image} alt="" />
+            </button>
+          ) : (
+            <span className="sro-dialog__image" />
+          )}
           <div className="sro-dialog__heading">
             <h2>{title}</h2>
+            {labels.length ? (
+              <span className="sro-dialog__tags">
+                {labels.map((label) => (
+                  <span key={label.id} className="sro-label">
+                    {label.text}
+                  </span>
+                ))}
+              </span>
+            ) : null}
             <span className="sro-muted">
               {[card?.productType, card?.vendor].filter(Boolean).join(" · ")}
               {product && !product.singleVariant ? ` · ${product.variants.length} variants` : ""}
@@ -208,6 +248,7 @@ export function ProductDialog({ card, detail, history, cartLines, onQuantity, on
                     quantity={quantities[variant.id] ?? 0}
                     lastOrdered={history?.variants?.[variant.id]}
                     onQuantity={onQuantity}
+                    onZoom={setZoom}
                   />
                 ))}
                 {!variants.length && product.variants.length ? <p className="sro-muted sro-pad">No variant matches “{filter}”.</p> : null}
@@ -231,6 +272,7 @@ export function ProductDialog({ card, detail, history, cartLines, onQuantity, on
           </s-button>
         </div>
       </div>
+      {zoom ? <ImageViewer src={zoom.src} fallback={zoom.fallback} alt={zoom.alt} onClose={closeZoom} /> : null}
     </div>
   );
 }
