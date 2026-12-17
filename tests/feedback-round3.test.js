@@ -11,10 +11,12 @@ import {
   productLabels,
   quickFilterCounts,
   tagIs,
+  tagMentions,
   textHasTerm,
 } from "../app/lib/quick-filters.js";
 import { filterProducts } from "../app/lib/catalog-filter.js";
 import { readConfig } from "../app/lib/config.server.js";
+import { timeText } from "../app/lib/money.js";
 import { STORE_PRODUCTS_QUERY, PUBLICATION_PRODUCTS_QUERY, normalizeProduct } from "../app/lib/catalog.server.js";
 import { buildProductQuery, loadProductDetail, normalizeVariant } from "../app/lib/product-detail.server.js";
 
@@ -118,7 +120,16 @@ test("Phase out label: tag setting and label list", () => {
   assert.deepEqual(productLabels(p("9", "X", { tags: ["label:Phase out"] }), "Phase out"), [{ id: "phase-out", text: "Phase out" }]);
   assert.deepEqual(productLabels(p("9", "X", { tags: ["phase-out"] }), "Phase out"), [{ id: "phase-out", text: "Phase out" }]);
   assert.deepEqual(productLabels(products[0], "Phase out"), []);
-  assert.deepEqual(productLabels(p("9", "X", { tags: ["Phase out soon"] }), "Phase out"), []);
+  // labels are looser than the quick filters: the tag may have more words around the term
+  for (const tag of ["Phase out soon", "label:Phase out", "label:PHASE OUT", "Phase out SS26", "label:Phase-out", "Phase_out", "PHASEOUT", "label:Phaseout"]) {
+    assert.deepEqual(productLabels(p("9", "X", { tags: ["SS26", tag] }), "Phase out"), [{ id: "phase-out", text: "Phase out" }], tag);
+  }
+  for (const tag of ["Phased out", "Phase", "Outphase", "Type:Colour", "label:SS26", "Qty:2 Pack"]) {
+    assert.deepEqual(productLabels(p("9", "X", { tags: [tag] }), "Phase out"), [], tag);
+  }
+  assert.equal(tagMentions("label:Phase out", "Phase out"), true);
+  assert.equal(tagMentions("Qty:Glow Pack", "Glow"), true); // looser on purpose: only labels use this
+  assert.equal(tagIs("Qty:Glow Pack", "Glow"), false); // quick filters stay exact
   assert.deepEqual(productLabels(products[3], null), []);
   assert.deepEqual(productLabels({ title: "no tags" }, "Phase out"), []);
 });
@@ -148,4 +159,10 @@ test("catalog: the product category comes with the card; the product window gets
   );
   assert.equal(detail.image, "https://cdn/s.jpg");
   assert.equal(detail.imageLarge, "https://cdn/l.jpg");
+});
+
+test("catalog time shown next to the product count", () => {
+  assert.equal(timeText(null), "");
+  assert.equal(timeText("not a date"), "");
+  assert.match(timeText("2026-12-17T10:05:00Z"), /^\d{1,2}[:.]\d{2}(\s?[AP]M)?$/i);
 });

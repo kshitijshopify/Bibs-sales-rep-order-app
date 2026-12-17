@@ -22,7 +22,7 @@ import { buildDraftInput, calculateDraft, createDraft } from "../lib/draft-order
 import { companyAdminUrl, numericId, toGid } from "../lib/ids.js";
 import { themeEmbedUrl } from "../lib/store-embed.js";
 import { fetchJson } from "../lib/fetch-json.js";
-import { formatMoney, shortDate } from "../lib/money.js";
+import { formatMoney, shortDate, timeText } from "../lib/money.js";
 import { mainPriceCurrency } from "../lib/currency.js";
 import {
   SORT_OPTIONS,
@@ -158,7 +158,8 @@ export const shouldRevalidate = ({ actionResult, defaultShouldRevalidate }) =>
   actionResult?.intent === "calculate" ? false : defaultShouldRevalidate;
 
 export default function OrderPage() {
-  const { shop, location, preparedCart, embedUrl, defaultShipping, quickFilters, phaseOutTag, error } = useLoaderData();
+  // Defaults keep the page working when the loader data is older than this code (dev server without a reload).
+  const { shop, location, preparedCart, embedUrl, defaultShipping, quickFilters = [], phaseOutTag = "Phase out", error } = useLoaderData();
   if (!location) {
     return (
       <s-page heading="Customer">
@@ -752,7 +753,9 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
                   ? "Loading the customer's catalog…"
                   : collectionLoading
                     ? "Loading the collection…"
-                    : `${filtered.length} of ${products.length} products${catalog.status === "refreshing" ? " · refreshing…" : ""}`}
+                    : `${filtered.length} of ${products.length} products${catalog.status === "refreshing" ? " · refreshing…" : ""}${
+                        timeText(catalog.catalogFetchedAt) ? ` · catalog from ${timeText(catalog.catalogFetchedAt)} (Refresh catalog after changing tags or prices)` : ""
+                      }`}
                 {selectedCollection?.truncated ? " · only the first 5,000 products of this collection are used" : ""}
                 {catalog.bestSelling?.error ? ` · best-selling order not available (${catalog.bestSelling.error})` : ""}
               </span>

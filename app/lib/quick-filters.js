@@ -39,6 +39,12 @@ export function tagIs(tag, term) {
 
 export const productHasTag = (product, term) => (product.tags ?? []).some((tag) => tagIs(tag, term));
 
+/**
+ * Looser than tagIs, for labels: the tag is the term or has it as whole words ("label:Phase out",
+ * "Phase out SS26", "phase-out", "PHASEOUT"). A label that is missed is worse than one too many.
+ */
+export const tagMentions = (tag, term) => tagIs(tag, term) || textHasTerm(tag, term);
+
 /** Shopify product category (its full path, so "Colour" also finds sub-categories) or the product type. */
 export const productInCategory = (product, term) => textHasTerm(product.category, term) || textHasTerm(product.productType, term);
 
@@ -101,6 +107,6 @@ export function phaseOutTagSetting(raw) {
 /** Labels on a product tile, like the storefront's "PHASE OUT". */
 export function productLabels(product, phaseOutTag) {
   const labels = [];
-  if (phaseOutTag && productHasTag(product, phaseOutTag)) labels.push({ id: "phase-out", text: "Phase out" });
+  if (phaseOutTag && (product.tags ?? []).some((tag) => tagMentions(tag, phaseOutTag))) labels.push({ id: "phase-out", text: "Phase out" });
   return labels;
 }

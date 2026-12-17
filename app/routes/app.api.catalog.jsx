@@ -17,6 +17,7 @@ export const loader = async ({ request }) => {
       {
         products: catalog.products,
         meta: catalog.meta,
+        catalogFetchedAt: catalog.fetchedAt ?? null,
         conversion,
         priceList,
         bestSelling,

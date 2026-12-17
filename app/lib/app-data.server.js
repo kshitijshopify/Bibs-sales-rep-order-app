@@ -114,7 +114,11 @@ export async function getCatalogAndHistory(ctx, location, { force = false } = {}
   const [catalog, history, ranking] = await Promise.all([
     catalogCache.wrap(
       key,
-      () => loadCatalog(ctx.graphql, { locationId: location.id, visibility: location.visibility, maxProducts: config.maxCatalogProducts }),
+      async () => ({
+        ...(await loadCatalog(ctx.graphql, { locationId: location.id, visibility: location.visibility, maxProducts: config.maxCatalogProducts })),
+        // When Shopify was asked (the cached catalog can be minutes old): shown next to the product count.
+        fetchedAt: new Date().toISOString(),
+      }),
       { force },
     ),
     historyCache

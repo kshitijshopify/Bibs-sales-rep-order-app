@@ -30,5 +30,11 @@ export function formatPriceRange(min, max, currency) {
   return `${formatMoney(min, currency)} – ${formatMoney(max, currency)}`;
 }
 
+/** "14:32" in the viewer's own time zone; "" for a missing or invalid time. */
+export const timeText = (iso) => {
+  const date = iso ? new Date(iso) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+};
+
 export const shortDate = (iso) =>
   iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "—";
