@@ -8,12 +8,14 @@
 export class AdminApiError extends Error {
   /**
    * @param {string} message
-   * @param {"throttled" | "access_denied" | "not_found" | "admin_api"} code
+   * @param {"throttled" | "access_denied" | "not_found" | "admin_api" | "invalid" | "out_of_stock"} code
+   * @param {object | null} [details] extra data for the app (e.g. the variants of an out_of_stock error)
    */
-  constructor(message, code = "admin_api") {
+  constructor(message, code = "admin_api", details = null) {
     super(message);
     this.name = "AdminApiError";
     this.code = code;
+    this.details = details;
   }
 }
 

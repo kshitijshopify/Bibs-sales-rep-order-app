@@ -186,6 +186,8 @@
 .sro-variant__problem { font-size: 12px; color: #8e0b21; font-weight: 600; }
 .sro-variant__price > span:first-child { font-weight: 600; }
 .sro-variant__stock { font-size: 12px; }
+.sro-variant__stock-note { display: block; font-weight: 600; }
+.sro-variant--blocked .sro-variant__title, .sro-variant--blocked .sro-variant__price { opacity: .6; }
 @media (max-width: 760px) {
   .sro-variant--head { display: none; }
   .sro-variant {
@@ -251,3 +253,5 @@
 
 /* "Send to customer's cart" (below the draft order buttons) */
 .sro-panel__send { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-top: 4px; border-top: 1px dashed #e3e3e3; }
+
+.sro-link-button { background: none; border: 0; padding: 0; font: inherit; color: #005bd3; text-decoration: underline; cursor: pointer; }

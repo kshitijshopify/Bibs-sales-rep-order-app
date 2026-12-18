@@ -28,7 +28,8 @@ test("config: defaults, limits and junk values", () => {
     currencyRules: { byCountry: { DK: "DKK" }, fallback: "EUR" },
     historyMaxOrders: 80, cacheMinutes: 15, catalogChangeCheckSeconds: 60, accessLogRetentionDays: 180, draftOrderTag: "sales-rep-app", maxCatalogProducts: 5000,
     defaultShipping: { enabled: true, match: "standard" }, preparedCartDays: 30, preparedCartRetentionDays: 180, bestSellingCollection: null,
-    quickFilters: DEFAULT_QUICK_FILTERS, phaseOutTag: "Phase out" });
+    quickFilters: DEFAULT_QUICK_FILTERS, phaseOutTag: "Phase out",
+    blockOutOfStock: true, releaseDateMetafield: { namespace: "custom", key: "distributor_order_release_date" } });
   const custom = readConfig({ ORDER_HISTORY_MAX_ORDERS: "9999", CATALOG_CACHE_MINUTES: "x", ACCESS_LOG_RETENTION_DAYS: "30", DRAFT_ORDER_TAG: " rep " });
   assert.equal(custom.historyMaxOrders, 500);
   assert.equal(custom.cacheMinutes, 15);

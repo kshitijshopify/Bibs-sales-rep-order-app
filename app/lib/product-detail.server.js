@@ -10,13 +10,19 @@
 //   (variant-level publishedOnPublication is true unless a variant was excluded).
 
 import { AdminApiError } from "./admin-api.server.js";
+import { DEFAULT_RELEASE_METAFIELD, cleanReleaseDate, orderState } from "./orderable.js";
 
 // Requested cost measured on a store: 250 variants with 8 publication checks ≈ 150 points.
 export const VARIANTS_PER_PAGE = 250;
 const MAX_PUBLICATION_CHECKS = 8;
 
+/** GraphQL for the product's release date metafield (the names are checked in orderable.js). */
+export function releaseDateField(metafield = DEFAULT_RELEASE_METAFIELD, alias = "releaseDate") {
+  return `${alias}: metafield(namespace: ${JSON.stringify(metafield.namespace)}, key: ${JSON.stringify(metafield.key)}) { value }`;
+}
+
 /** The product query, with one `publishedOnPublication` check per catalog publication. */
-export function buildProductQuery(publicationCount) {
+export function buildProductQuery(publicationCount, releaseMetafield = DEFAULT_RELEASE_METAFIELD) {
   const count = Math.min(publicationCount, MAX_PUBLICATION_CHECKS);
   const declarations = Array.from({ length: count }, (_, i) => `, $p${i}: ID!`).join("");
   const checks = Array.from({ length: count }, (_, i) => `pub${i}: publishedOnPublication(publicationId: $p${i})`).join("\n          ");
@@ -34,6 +40,7 @@ export function buildProductQuery(publicationCount) {
       publishedAt
       ${productChecks}
       hasOnlyDefaultVariant
+      ${releaseDateField(releaseMetafield)}
       featuredMedia { preview { image { url(transform: { maxWidth: 640, maxHeight: 640 }) large: url(transform: { maxWidth: 1600, maxHeight: 1600 }) altText } } }
       publishedInContext(context: { companyLocationId: $location })
       variants(first: ${VARIANTS_PER_PAGE}, after: $after) {
@@ -109,11 +116,15 @@ export function onLocationChannel(node, publicationCount) {
 
 /**
  * @param {(query: string, variables: object) => Promise<any>} graphql
- * @param {{ productId: string, locationId: string, publicationIds: string[] }} options
+ * @param {{ productId: string, locationId: string, publicationIds: string[], releaseMetafield?: { namespace: string, key: string }, blockOutOfStock?: boolean }} options
+ *   blockOutOfStock: variants that are out of stock and have no release date get orderable = false
  */
-export async function loadProductDetail(graphql, { productId, locationId, publicationIds = [] }) {
+export async function loadProductDetail(
+  graphql,
+  { productId, locationId, publicationIds = [], releaseMetafield = DEFAULT_RELEASE_METAFIELD, blockOutOfStock = true },
+) {
   const pubs = publicationIds.slice(0, MAX_PUBLICATION_CHECKS);
-  const query = buildProductQuery(pubs.length);
+  const query = buildProductQuery(pubs.length, releaseMetafield);
   const pubVariables = Object.fromEntries(pubs.map((id, i) => [`p${i}`, id]));
 
   let product = null;
@@ -133,6 +144,7 @@ export async function loadProductDetail(graphql, { productId, locationId, public
         vendor: node.vendor || "",
         tags: node.tags ?? [],
         singleVariant: Boolean(node.hasOnlyDefaultVariant),
+        releaseDate: cleanReleaseDate(node.releaseDate?.value),
         image: image?.url ?? null,
         imageLarge: image?.large ?? null,
         imageAlt: image?.altText || node.title,
@@ -143,6 +155,10 @@ export async function loadProductDetail(graphql, { productId, locationId, public
     after = node.variants?.pageInfo?.hasNextPage ? node.variants.pageInfo.endCursor : null;
   } while (after && variants.length < 500);
 
-  const visibleVariants = product.visible ? variants.filter((variant) => variant.visible) : [];
+  // The release date belongs to the product; every variant gets what it means for ordering.
+  const visibleVariants = (product.visible ? variants.filter((variant) => variant.visible) : []).map((variant) => {
+    const state = orderState({ availableForSale: variant.availableForSale, releaseDate: product.releaseDate }, { block: blockOutOfStock });
+    return { ...variant, releaseDate: product.releaseDate, orderable: state.orderable, preorder: state.preorder };
+  });
   return { ...product, variants: visibleVariants, hiddenVariants: variants.length - visibleVariants.length };
 }

@@ -3,7 +3,7 @@
 
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
-import { AdminApiError, graphqlFor } from "./admin-api.server.js";
+import { graphqlFor } from "./admin-api.server.js";
 import { createTtlCache } from "./cache.server.js";
 import { config } from "./config.server.js";
 import { loadLocation } from "./location.server.js";
@@ -11,6 +11,9 @@ import { loadCatalog } from "./catalog.server.js";
 import { createChangeDetector } from "./catalog-changes.server.js";
 import { loadOrderHistory } from "./order-history.server.js";
 import { loadProductDetail } from "./product-detail.server.js";
+import { cleanLines } from "./draft-order.server.js";
+import { assertLinesOrderable } from "./stock-check.server.js";
+import { describeForUser } from "./user-errors.server.js";
 import { logAccess } from "./access-log.server.js";
 import { loadCollectionProducts, loadCollections } from "./collections.server.js";
 import { applyRateToProducts, applyToVariants, catalogConversion, convertPrices, needsConversion } from "./conversion.server.js";
@@ -162,7 +165,13 @@ export async function getCatalogAndHistory(ctx, location, { force = false } = {}
 
 export async function getProductDetail(ctx, location, productId) {
   return productCache.wrap(`${ctx.shop}|${location.id}|${productId}|${location.currency}`, async () => {
-    const product = await loadProductDetail(ctx.graphql, { productId, locationId: location.id, publicationIds: location.visibility.publicationIds });
+    const product = await loadProductDetail(ctx.graphql, {
+      productId,
+      locationId: location.id,
+      publicationIds: location.visibility.publicationIds,
+      releaseMetafield: config.releaseDateMetafield,
+      blockOutOfStock: config.blockOutOfStock,
+    });
     const catalogCurrency = product.variants.find((variant) => variant.currency)?.currency ?? null;
     if (!needsConversion(location, catalogCurrency)) return product;
 
@@ -225,7 +234,15 @@ export async function getPreparedCartSummary(ctx, locationId) {
   }
 }
 
+export { describeForUser };
+
+/** Throws an "out_of_stock" error when a line is out of stock and its product has no release date. */
+export function assertOrderable(ctx, lines) {
+  return assertLinesOrderable(ctx.graphql, lines, { releaseMetafield: config.releaseDateMetafield, blockOutOfStock: config.blockOutOfStock });
+}
+
 export async function sendPreparedCart(ctx, location, { lines, note }) {
+  await assertOrderable(ctx, cleanLines(lines));
   const row = await savePreparedCart(prisma, {
     shop: ctx.shop,
     companyLocationId: location.id,
@@ -259,21 +276,3 @@ export const rememberCreatedDraft = (ctx, requestId, draft) => {
   if (requestId) createdDrafts.set(draftKey(ctx, requestId), draft);
 };
 
-const USER_MESSAGES = {
-  access_denied:
-    "Shopify refused access. Check that the app's scopes are approved and that protected customer data access is set up in the Dev Dashboard.",
-  throttled: "Shopify is busy (rate limit). Wait a few seconds and try again.",
-  not_found: null,
-  invalid: null,
-};
-
-/** { code, message } safe to show in the app. Responses (re-auth) are re-thrown. */
-export function describeForUser(error) {
-  if (error instanceof Response) throw error;
-  if (error instanceof AdminApiError) {
-    const fixed = USER_MESSAGES[error.code];
-    return { code: error.code, message: fixed ? `${fixed} (${error.message})` : error.message };
-  }
-  console.error("[app] unexpected error", error);
-  return { code: "unexpected", message: error?.message || "Something went wrong." };
-}

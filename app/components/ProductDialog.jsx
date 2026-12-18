@@ -8,10 +8,16 @@ import { QuantityStepper } from "./QuantityStepper.jsx";
 import { formatMoney, shortDate } from "../lib/money.js";
 import { fixQuantity, quantityProblem, ruleText, unitPriceFor } from "../lib/quantity.js";
 import { lineFromVariant } from "../lib/cart.js";
+import { releaseDateText } from "../lib/orderable.js";
 import { normalizeText, searchTokens } from "../lib/catalog-filter.js";
 
 function stockText(variant) {
-  if (!variant.availableForSale) return { text: "Out of stock", tone: "critical" };
+  if (!variant.availableForSale) {
+    // Out of stock and no release date: cannot be ordered. With a release date it can (pre-order).
+    if (variant.orderable === false) return { text: "Out of stock", note: "Cannot be ordered", tone: "critical" };
+    if (variant.releaseDate) return { text: "Out of stock", note: `Release ${releaseDateText(variant.releaseDate)}`, tone: "warning" };
+    return { text: "Out of stock", tone: "critical" };
+  }
   if (variant.tracked === false) return { text: "Available", tone: "neutral" };
   if (variant.inventoryQuantity === null) return { text: "In stock", tone: "neutral" };
   if (variant.inventoryQuantity <= 0) return { text: variant.continueSelling ? "Backorder" : "Out of stock", tone: "warning" };
@@ -20,12 +26,13 @@ function stockText(variant) {
 
 function VariantRow({ product, variant, quantity, lastOrdered, onQuantity, onZoom }) {
   const stock = stockText(variant);
+  const blocked = variant.orderable === false;
   const rule = ruleText(variant.rule);
   const problem = quantityProblem(quantity, variant.rule);
   const unit = unitPriceFor(variant.price, variant.priceBreaks, quantity || variant.rule.minimum);
   const label = product.singleVariant ? product.title : `${product.title} – ${variant.title}`;
   return (
-    <div className={`sro-variant${quantity ? " sro-variant--active" : ""}`}>
+    <div className={`sro-variant${quantity ? " sro-variant--active" : ""}${blocked ? " sro-variant--blocked" : ""}`}>
       {variant.image ? (
         <button
           type="button"
@@ -47,7 +54,10 @@ function VariantRow({ product, variant, quantity, lastOrdered, onQuantity, onZoo
         </span>
         {problem ? <span className="sro-variant__problem">{problem}</span> : null}
       </span>
-      <span className={`sro-variant__stock sro-tone-${stock.tone}`}>{stock.text}</span>
+      <span className={`sro-variant__stock sro-tone-${stock.tone}`}>
+        {stock.text}
+        {stock.note ? <span className="sro-variant__stock-note">{stock.note}</span> : null}
+      </span>
       <span className="sro-variant__price">
         <span>{formatMoney(unit, variant.currency)}</span>
         {variant.converted ? (
@@ -73,7 +83,13 @@ function VariantRow({ product, variant, quantity, lastOrdered, onQuantity, onZoo
         )}
       </span>
       <span className="sro-variant__qty">
-        <QuantityStepper value={quantity} rule={variant.rule} label={label} onChange={(qty) => onQuantity(lineFromVariant(product, variant), qty)} />
+        <QuantityStepper
+          value={quantity}
+          rule={variant.rule}
+          label={label}
+          decreaseOnly={blocked}
+          onChange={(qty) => onQuantity(lineFromVariant(product, variant), qty)}
+        />
       </span>
     </div>
   );
@@ -125,8 +141,9 @@ export function ProductDialog({ card, labels = [], detail, history, cartLines, o
   const units = inOrder.reduce((sum, variant) => sum + quantities[variant.id], 0);
   const total = inOrder.reduce((sum, variant) => sum + (unitPriceFor(variant.price, variant.priceBreaks, quantities[variant.id]) ?? 0) * quantities[variant.id], 0);
   const repeatable = product
-    ? product.variants.filter((variant) => history?.variants?.[variant.id]?.lastQuantity > 0 && !quantities[variant.id])
+    ? product.variants.filter((variant) => history?.variants?.[variant.id]?.lastQuantity > 0 && !quantities[variant.id] && variant.orderable !== false)
     : [];
+  const blockedCount = product ? product.variants.filter((variant) => variant.orderable === false).length : 0;
 
   const fillLastQuantities = () => {
     for (const variant of repeatable) {
@@ -210,6 +227,14 @@ export function ProductDialog({ card, labels = [], detail, history, cartLines, o
               {product.variants.length === 0 ? (
                 <s-banner tone="warning">
                   <s-paragraph>This product is not available for this customer.</s-paragraph>
+                </s-banner>
+              ) : null}
+              {blockedCount ? (
+                <s-banner tone="warning">
+                  <s-paragraph>
+                    {blockedCount === 1 ? "1 variant is" : `${blockedCount} variants are`} out of stock and {blockedCount === 1 ? "has" : "have"} no release date, so{" "}
+                    {blockedCount === 1 ? "it" : "they"} cannot be ordered.
+                  </s-paragraph>
                 </s-banner>
               ) : null}
               {product.variants.length > 10 || repeatable.length ? (

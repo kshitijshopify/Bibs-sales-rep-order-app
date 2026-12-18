@@ -7,6 +7,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import {
   adminContext,
+  assertOrderable,
   describeForUser,
   findCreatedDraft,
   forgetLocation,
@@ -44,11 +45,13 @@ import {
   cartSummary,
   emptyCart,
   lineFromVariant,
+  markBlocked,
   priceDifferences,
   readCart,
   readRecent,
   recentStorageKey,
   setLineQuantity,
+  syncOrderable,
   unitsByProduct,
   writeCart,
 } from "../lib/cart.js";
@@ -138,11 +141,15 @@ export const action = async ({ request, params }) => {
 
     // The rep can switch the default shipping off for one order (e.g. pick-up).
     const shipping = { ...config.defaultShipping, enabled: config.defaultShipping.enabled && body.addShipping !== false };
-    if (intent === "calculate") return { intent, calculation: await calculateDraft(ctx.graphql, input, { shipping }) };
+    if (intent === "calculate") {
+      await assertOrderable(ctx, input.lineItems);
+      return { intent, calculation: await calculateDraft(ctx.graphql, input, { shipping }) };
+    }
 
     if (intent === "create") {
       const already = findCreatedDraft(ctx, body.requestId);
       if (already) return { intent, draft: already, requestId: body.requestId };
+      await assertOrderable(ctx, input.lineItems);
       const draft = await createDraft(ctx.graphql, input, { shipping });
       rememberCreatedDraft(ctx, body.requestId, draft);
       forgetLocation(ctx, locationId);
@@ -300,6 +307,17 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
 
   const onQuantity = useCallback((line, quantity) => updateCart((c) => setLineQuantity(c, line, quantity)), [updateCart]);
 
+  // An error from the server. "Out of stock" errors name the variants: those lines are marked
+  // (they stay marked in the saved cart) so the panel can ask to remove them.
+  const showPanelError = useCallback(
+    (error) => {
+      setPanelError(error);
+      const variantIds = error?.details?.variantIds;
+      if (variantIds?.length) setCart((c) => markBlocked(c, variantIds));
+    },
+    [setCart],
+  );
+
   // ---- remember this customer under "Recent" ----
   useEffect(() => {
     const key = recentStorageKey(shop);
@@ -351,6 +369,13 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
   const [details, setDetails] = useState({});
   const detailsRef = useRef(details);
   detailsRef.current = details;
+
+  // Product windows read stock and release dates fresh: lines of those products follow them.
+  useEffect(() => {
+    for (const entry of Object.values(details)) {
+      if (entry?.status === "ready") setCart((c) => syncOrderable(c, entry.data.variants));
+    }
+  }, [details, cart.lines, setCart]);
 
   const loadDetails = useCallback(
     async (ids, { force = false } = {}) => {
@@ -404,6 +429,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
       const loaded = await loadDetails(productIds);
       const lines = [];
       let skipped = 0;
+      let outOfStock = 0;
       for (const orderLine of lastOrder.lines) {
         const product = loaded[orderLine.productId];
         const variant = product?.variants.find((v) => v.id === orderLine.variantId);
@@ -411,12 +437,21 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
           skipped += 1;
           continue;
         }
+        // Out of stock and no release date: cannot be ordered again.
+        if (variant.orderable === false) {
+          outOfStock += 1;
+          continue;
+        }
         lines.push({ ...lineFromVariant(product, variant), quantity: orderLine.quantity });
       }
       updateCart((c) => addLines(c, lines));
+      const notAdded = [
+        skipped ? `${skipped} not available any more` : null,
+        outOfStock ? `${outOfStock} out of stock (no release date)` : null,
+      ].filter(Boolean);
       shopify.toast.show(
-        skipped ? `Added ${lines.length} lines. ${skipped} not available any more.` : `Added ${lines.length} lines from ${lastOrder.name}`,
-        skipped ? { isError: lines.length === 0 } : undefined,
+        notAdded.length ? `Added ${lines.length} lines. ${notAdded.join(", ")}.` : `Added ${lines.length} lines from ${lastOrder.name}`,
+        notAdded.length ? { isError: lines.length === 0 } : undefined,
       );
     } finally {
       setAddingLastOrder(false);
@@ -544,9 +579,9 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
   useEffect(() => {
     const data = calcFetcher.data;
     if (!data || calcFetcher.state !== "idle") return;
-    if (data.error) setPanelError(data.error);
+    if (data.error) showPanelError(data.error);
     else if (data.calculation) setCalculation(data.calculation);
-  }, [calcFetcher.data, calcFetcher.state]);
+  }, [calcFetcher.data, calcFetcher.state, showPanelError]);
 
   const handledSave = useRef(null);
   useEffect(() => {
@@ -554,7 +589,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
     if (!data || saveFetcher.state !== "idle" || handledSave.current === data) return;
     handledSave.current = data;
     if (data.error) {
-      setPanelError(data.error);
+      showPanelError(data.error);
       return;
     }
     if (data.draft) {
@@ -565,7 +600,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
       setCart((c) => ({ ...emptyCart(), contactId: c.contactId }));
       shopify.toast.show(`Draft order ${data.draft.name} saved`);
     }
-  }, [saveFetcher.data, saveFetcher.state, setCart, shopify]);
+  }, [saveFetcher.data, saveFetcher.state, setCart, shopify, showPanelError]);
 
   // ---- send to the customer's cart on the store ----
   const sendFetcher = useFetcher();
@@ -584,7 +619,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
     if (!data || sendFetcher.state !== "idle" || handledSend.current === data) return;
     handledSend.current = data;
     if (data.error) {
-      setPanelError(data.error);
+      showPanelError(data.error);
       return;
     }
     if (data.prepared) {
@@ -595,7 +630,7 @@ function OrderBuilder({ shop, location, preparedCart, embedUrl, defaultShipping,
       setCart((c) => ({ ...emptyCart(), contactId: c.contactId }));
       shopify.toast.show("Sent to the customer's cart");
     }
-  }, [sendFetcher.data, sendFetcher.state, setCart, shopify]);
+  }, [sendFetcher.data, sendFetcher.state, setCart, shopify, showPanelError]);
   const onCancelPrepared = () => cancelFetcher.submit({ intent: "cancel_prepared_cart" }, { method: "POST", encType: "application/json" });
   useEffect(() => {
     const data = cancelFetcher.data;

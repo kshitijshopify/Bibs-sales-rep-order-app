@@ -13,9 +13,16 @@ order as a **draft order** on the customer's behalf.
 | Product list | Products of the location's catalog publications (or the Online Store when no catalog has a publication), filtered by `publishedInContext(companyLocationId)`, with `contextualPricing` price ranges | `publication.products`, `products` |
 | Previously ordered | The location's newest orders, summed per product and variant | `companyLocation.orders` (60 days without `read_all_orders`) |
 | Collections | "Collection" filter, and collection names in the search (e.g. SS27). Online Store collections; a collection's product IDs are loaded on demand, and only products already in the customer's list are shown. | `collections`, `collection.products` |
-| Product window | Variants with catalog price, quantity rule, volume prices and stock. Variants unpublished from the catalog are hidden. | `product.variants.contextualPricing`, `publishedOnPublication` |
-| Check prices | Shopify's own calculation: catalog prices, tax and totals. Differences from the shown price are flagged. | `draftOrderCalculate` |
+| Product window | Variants with catalog price, quantity rule, volume prices and stock. Variants unpublished from the catalog are hidden. A variant that is out of stock **and** whose product has no release date (`custom.distributor_order_release_date`) cannot be ordered: its quantity field is locked. With a release date it can be ordered (pre-order). | `product.variants.contextualPricing`, `publishedOnPublication`, `product.metafield` |
+| Check prices | Shopify's own calculation: catalog prices, tax and totals. Differences from the shown price are flagged. The lines are first checked again for stock and release date (see below). | `nodes` (stock check), `draftOrderCalculate` |
 | Save | Draft order for company + contact + location, tagged `sales-rep-app`. No prices are sent: Shopify applies the catalog. | `draftOrderCreate` |
+
+**Out of stock rule.** Out of stock (`availableForSale` is false, as on the storefront; backorder and
+untracked stock count as available) and no value in the product's release date metafield → cannot be
+ordered. The browser locks those variants, "Add last order" and "Use last ordered quantities" skip them, and
+the server checks every line again (one `nodes` query) before "Check prices", "Save as draft order" and
+"Send to customer's cart", because a cart kept in the browser or a product window can be old. Settings:
+`BLOCK_OUT_OF_STOCK` (`off` = old behaviour) and `RELEASE_DATE_METAFIELD` (`namespace.key`).
 
 The browser searches, filters and sorts the product list instantly. Variants are only loaded
 when a product is opened. The order being built is kept in the browser (localStorage) per
@@ -50,4 +57,4 @@ git-ignored) and `docs/DATA-PROTECTION.md`. Deploy with `npm run deploy`, which 
 ## Settings (environment variables, all optional)
 
 `ORDER_HISTORY_MAX_ORDERS` (80), `CATALOG_CACHE_MINUTES` (15), `CATALOG_CHANGE_CHECK_SECONDS` (60), `ACCESS_LOG_RETENTION_DAYS` (180),
-`DRAFT_ORDER_TAG` (`sales-rep-app`).
+`DRAFT_ORDER_TAG` (`sales-rep-app`), `BLOCK_OUT_OF_STOCK` (on), `RELEASE_DATE_METAFIELD` (`custom.distributor_order_release_date`).

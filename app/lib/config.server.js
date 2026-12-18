@@ -2,6 +2,7 @@
 // App settings from environment variables. All are optional.
 import { parseCurrencyRules } from "./currency.js";
 import { parseQuickFilters, phaseOutTagSetting } from "./quick-filters.js";
+import { blockOutOfStockSetting, releaseMetafieldSetting } from "./orderable.js";
 
 function intSetting(env, name, fallback, { min, max }) {
   const raw = String(env[name] ?? "").trim();
@@ -40,6 +41,10 @@ export function shippingSetting(raw) {
  *   box. JSON like [{"label":"Glow","tag":"Glow"},{"label":"Hats","category":"Hats"}] (tag = exact
  *   product tag, category = product category or type); "off" = no chips.
  * - PHASE_OUT_TAG (default "Phase out"): products with this tag get a "Phase out" label; "off" = none.
+ * - BLOCK_OUT_OF_STOCK (default on): a variant that is out of stock cannot be ordered (product window,
+ *   draft order, customer's cart) unless its product has a release date. "off" = old behaviour.
+ * - RELEASE_DATE_METAFIELD (default "custom.distributor_order_release_date"): the product metafield
+ *   ("namespace.key") with the release date; any non-empty value lets an out-of-stock variant be ordered.
  * - PREPARED_CART_DAYS (default 30): how long a cart the rep sent to a customer is offered
  *   on the store. PREPARED_CART_RETENTION_DAYS (default 180): when it is deleted.
  */
@@ -58,6 +63,8 @@ export function readConfig(env = process.env) {
     bestSellingCollection: String(env.BEST_SELLING_COLLECTION ?? "").trim().slice(0, 255) || null,
     quickFilters: parseQuickFilters(env.QUICK_FILTERS),
     phaseOutTag: phaseOutTagSetting(env.PHASE_OUT_TAG),
+    blockOutOfStock: blockOutOfStockSetting(env.BLOCK_OUT_OF_STOCK),
+    releaseDateMetafield: releaseMetafieldSetting(env.RELEASE_DATE_METAFIELD),
     maxCatalogProducts: 5000,
   };
 }

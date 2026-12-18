@@ -101,6 +101,9 @@ export function OrderPanel({
   const lineBlockers = [];
   if (!summary.lineCount) lineBlockers.push("Add products first.");
   if (summary.problems) lineBlockers.push(`${summary.problems} line(s) break the quantity rules.`);
+  if (summary.blocked) {
+    lineBlockers.push(`${summary.blocked} line(s) are out of stock and have no release date. Remove them first.`);
+  }
   const unavailableGroups = groups.filter((group) => group.productId && unavailableProductIds?.has(group.productId));
   if (unavailableGroups.length) {
     lineBlockers.push(`${unavailableGroups.length} product(s) are not in this customer's catalog any more. Remove them first.`);
@@ -216,6 +219,7 @@ export function OrderPanel({
               const problem = quantityProblem(line.quantity, line.rule);
               const total = lineTotal(line);
               const label = [line.productTitle, line.variantTitle].filter(Boolean).join(" – ");
+              const blocked = line.orderable === false;
               return (
                 <div key={line.variantId} className="sro-line">
                   <span className="sro-line__name">
@@ -224,8 +228,23 @@ export function OrderPanel({
                       {formatMoney(unitPriceFor(line.price, line.priceBreaks, line.quantity), line.currency)} each
                     </span>
                     {problem ? <span className="sro-variant__problem">{problem}</span> : null}
+                    {blocked ? (
+                      <span className="sro-variant__problem">
+                        Out of stock, no release date – cannot be ordered.{" "}
+                        <button type="button" className="sro-link-button" onClick={() => onQuantity(line, 0)}>
+                          Remove
+                        </button>
+                      </span>
+                    ) : null}
                   </span>
-                  <QuantityStepper compact value={line.quantity} rule={line.rule} label={label} onChange={(qty) => onQuantity(line, qty)} />
+                  <QuantityStepper
+                    compact
+                    value={line.quantity}
+                    rule={line.rule}
+                    label={label}
+                    decreaseOnly={blocked}
+                    onChange={(qty) => onQuantity(line, qty)}
+                  />
                   <span className="sro-line__total">{total === null ? "—" : formatMoney(total, line.currency)}</span>
                 </div>
               );

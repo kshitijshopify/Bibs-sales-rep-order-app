@@ -28,6 +28,9 @@ function cleanLine(line) {
     currency: line.currency ?? null,
     rule: normalizeRule(line.rule),
     priceBreaks: Array.isArray(line.priceBreaks) ? line.priceBreaks : [],
+    // false = out of stock and no release date: cannot be ordered (see orderable.js). Lines saved
+    // before this rule existed have no flag and count as orderable until the server checks them.
+    orderable: line.orderable !== false,
     quantity,
     addedAt: line.addedAt ?? Date.now(),
   };
@@ -96,7 +99,43 @@ export function lineFromVariant(product, variant) {
     currency: variant.currency,
     rule: variant.rule,
     priceBreaks: variant.priceBreaks ?? [],
+    orderable: variant.orderable !== false,
   };
+}
+
+/** Lines that cannot be ordered (out of stock, no release date). */
+export const blockedLines = (cart) => Object.values(cart.lines).filter((line) => line.orderable === false);
+
+/**
+ * Marks lines as not orderable after the server said so (their stock changed since they were added).
+ * Returns the same cart object when nothing changes.
+ */
+export function markBlocked(cart, variantIds) {
+  let lines = null;
+  for (const id of variantIds ?? []) {
+    const line = cart.lines[id];
+    if (!line || line.orderable === false) continue;
+    lines ??= { ...cart.lines };
+    lines[id] = { ...line, orderable: false };
+  }
+  return lines ? { ...cart, lines } : cart;
+}
+
+/**
+ * Brings the stock flags of the cart lines of one product up to date with freshly loaded
+ * variants (the product window). Returns the same cart object when nothing changes.
+ */
+export function syncOrderable(cart, variants) {
+  let lines = null;
+  for (const variant of variants ?? []) {
+    const line = cart.lines[variant.id];
+    if (!line) continue;
+    const orderable = variant.orderable !== false;
+    if (line.orderable === orderable) continue;
+    lines ??= { ...cart.lines };
+    lines[variant.id] = { ...line, orderable };
+  }
+  return lines ? { ...cart, lines } : cart;
 }
 
 /** Adds lines (e.g. "add last order"): quantities are added and fixed to each variant's rule. */
@@ -119,7 +158,9 @@ export function cartSummary(cart) {
   let subtotal = 0;
   let unknownPrices = 0;
   let problems = 0;
+  let blocked = 0;
   for (const line of lines) {
+    if (line.orderable === false) blocked += 1;
     const total = lineTotal(line);
     if (total === null) unknownPrices += 1;
     else subtotal += total;
@@ -134,6 +175,7 @@ export function cartSummary(cart) {
     mixedCurrencies: currencies.size > 1,
     unknownPrices,
     problems,
+    blocked,
     currency: lines.find((line) => line.currency)?.currency ?? null,
   };
 }
